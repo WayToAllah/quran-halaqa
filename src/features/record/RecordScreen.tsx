@@ -1155,7 +1155,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
 
         <button
           type="button"
-          class="ms-auto shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#F1ECDD] text-[12px] font-bold text-forest active:scale-95 transition-transform"
+          class="ms-auto shrink-0 flex min-h-11 items-center gap-1 px-3 py-1.5 rounded-lg bg-[#F1ECDD] text-[12px] font-bold text-forest active:scale-95 transition-transform"
           onClick={() => setGroupOpen(true)}
         >
           ✅ حضور جماعي
@@ -1171,7 +1171,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
         </div>
       )}
 
-      <>
+      <div>
         <div class={cardCls + ' relative'}>
           <label class="text-xs font-semibold text-[#5B5646] block mb-2">الطالب</label>
           <div class="relative">
@@ -1216,7 +1216,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
                 <button
                   key={s.id}
                   type="button"
-                  class="w-full text-right px-3.5 py-2.5 text-sm hover:bg-parchment"
+                  class="w-full min-h-11 text-right px-3.5 py-2.5 text-sm hover:bg-parchment"
                   onMouseDown={() => selectStudent(s)}
                 >
                   {getStudentName(s)}
@@ -1225,7 +1225,9 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
             </div>
           )}
         </div>
+      </div>
 
+      <div class="space-y-3" hidden={!selectedStudent}>
         {duplicateRecord && (
           <div class="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-center justify-between gap-2.5">
             <span class="text-xs font-semibold text-amber-800">
@@ -1346,14 +1348,14 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
                   />
                   <button
                     type="button"
-                    class="mr-auto text-xs font-semibold text-forest border border-forest/20 rounded-lg px-2.5 py-2"
+                    class="mr-auto min-h-11 text-xs font-semibold text-forest border border-forest/20 rounded-lg px-2.5 py-2"
                     onClick={() => openMushaf('loh')}
                   >
                     📖 المصحف
                   </button>
                   <button
                     type="button"
-                    class="text-xs font-semibold text-forest border border-forest/20 rounded-lg px-2.5 py-2"
+                    class="min-h-11 text-xs font-semibold text-forest border border-forest/20 rounded-lg px-2.5 py-2"
                     onClick={() => setMistakeModal('loh')}
                   >
                     🧮 عدّاد الأخطاء
@@ -1414,14 +1416,14 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
                   />
                   <button
                     type="button"
-                    class="mr-auto text-xs font-semibold text-forest border border-forest/20 rounded-lg px-2.5 py-2"
+                    class="mr-auto min-h-11 text-xs font-semibold text-forest border border-forest/20 rounded-lg px-2.5 py-2"
                     onClick={() => openMushaf('madi')}
                   >
                     📖 المصحف
                   </button>
                   <button
                     type="button"
-                    class="text-xs font-semibold text-forest border border-forest/20 rounded-lg px-2.5 py-2"
+                    class="min-h-11 text-xs font-semibold text-forest border border-forest/20 rounded-lg px-2.5 py-2"
                     onClick={() => setMistakeModal('madi')}
                   >
                     🧮 عدّاد الأخطاء
@@ -1572,14 +1574,15 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
             onInput={(e) => setNote((e.target as HTMLTextAreaElement).value)}
           />
         </div>
-      </>
-
-      <FloatingSaveButton
-        icon="💾"
-        label={editingId ? 'تحديث الجلسة' : 'حفظ الجلسة'}
-        busy={saving}
-        onClick={handleSave}
-      />
+        {selectedStudent && (
+          <FloatingSaveButton
+            icon="💾"
+            label={editingId ? 'تحديث الجلسة' : 'حفظ الجلسة'}
+            busy={saving}
+            onClick={handleSave}
+          />
+        )}
+      </div>
 
       {groupOpen && (
         <GroupAttendanceModal

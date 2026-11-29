@@ -254,6 +254,7 @@ describe('RecordScreen — previous session card', () => {
 describe('RecordScreen — multi-sura rows', () => {
   it('adds and removes loh rows', async () => {
     renderScreen();
+    await selectStudent('زيد احمد');
     const addButtons = screen.getAllByRole('button', { name: '+ إضافة سورة' });
     await userEvent.click(addButtons[0]); // loh add button
     expect(screen.getAllByText(/سورة \d/).length).toBeGreaterThan(0); // "سورة 2" row label appeared
@@ -263,10 +264,13 @@ describe('RecordScreen — multi-sura rows', () => {
 });
 
 describe('RecordScreen — save validation', () => {
-  it('rejects saving without a selected student', async () => {
+  it('shows the session controls only after a student is selected', async () => {
     renderScreen();
-    await userEvent.click(screen.getByRole('button', { name: /حفظ الجلسة/ }));
-    expect(screen.getByText('اختر طالباً أولاً')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /حفظ الجلسة/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+ إضافة سورة' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /حضور جماعي/ })).toBeInTheDocument();
+    await selectStudent('زيد احمد');
+    expect(screen.getByRole('button', { name: /حفظ الجلسة/ })).toBeInTheDocument();
     expect(saveRecordMock).not.toHaveBeenCalled();
   });
 
@@ -394,6 +398,7 @@ describe('RecordScreen — tajweed toggle', () => {
 
   it('shows tajweed fields once toggled on', async () => {
     renderScreen();
+    await selectStudent('زيد احمد');
     const toggle = screen.getByRole('switch');
     await userEvent.click(toggle);
     expect(screen.getByText('سورة التجويد')).toBeInTheDocument();
@@ -404,6 +409,7 @@ describe('RecordScreen — tajweed toggle', () => {
   // used to break the save outright, then (once guarded) vanish silently.
   it('does not offer whole-sura range mode on the tajweed row', async () => {
     renderScreen();
+    await selectStudent('زيد احمد');
     const before = screen.getAllByRole('checkbox').length; // اللوح + الماضي
     await userEvent.click(screen.getByRole('switch'));
     expect(screen.getByText('سورة التجويد')).toBeInTheDocument();
@@ -619,7 +625,7 @@ describe('RecordScreen — edit mode', () => {
     await screen.findByText(/تعديل جلسة محفوظة/);
     await userEvent.click(screen.getByRole('button', { name: 'إلغاء التعديل' }));
     expect(screen.queryByText(/تعديل جلسة محفوظة/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /حفظ الجلسة/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /حفظ الجلسة/ })).not.toBeInTheDocument();
     expect(screen.queryByDisplayValue('ملاحظة قديمة')).not.toBeInTheDocument();
   });
 });
