@@ -24,8 +24,8 @@ const halaqa = (id: string, name: string) => ({
   attendanceBadgeThreshold: 70,
 });
 
-function Probe({ uid }: { uid: string | null }) {
-  const { options, loading } = useMemberships(uid, CURRENT);
+function Probe({ uid, current = CURRENT }: { uid: string | null; current?: Tenant }) {
+  const { options, loading } = useMemberships(uid, current);
   if (loading) return <span data-testid="out">loading</span>;
   return (
     <span data-testid="out">
@@ -42,6 +42,20 @@ beforeEach(() => {
 });
 
 describe('useMemberships', () => {
+  it('keeps the original mosque available after switching to an indexed mosque', async () => {
+    getUserMosqueIdsMock.mockResolvedValue(['alnour']);
+    getMosqueMock.mockImplementation(async (id: string) => mosque(id, id));
+    listHalaqatMock.mockResolvedValue([halaqa('main', 'الحلقة')]);
+
+    const { rerender } = render(<Probe uid="uid_1" />);
+    await waitFor(() => expect(screen.getByTestId('out')).toHaveTextContent('altayseer/main'));
+    rerender(<Probe uid="uid_1" current={{ mosqueId: 'alnour', halaqaId: 'main' }} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('out')).toHaveTextContent('alnour/main');
+      expect(screen.getByTestId('out')).toHaveTextContent('altayseer/main');
+    });
+  });
+
   it('reads nothing and asks for nothing when signed out', async () => {
     render(<Probe uid={null} />);
     await waitFor(() => expect(screen.getByTestId('out')).toHaveTextContent('empty'));
