@@ -36,17 +36,19 @@ html.direct #viewer{display:flex}
 .book-lens::after{content:'';position:absolute;top:25px;left:24px;width:8px;height:2px;background:currentColor;transform:rotate(45deg)}
 .book-panel{position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,520px);max-width:none;border:0;border-radius:22px 22px 0 0;background:#fff9f1;color:inherit;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 .book-panel::backdrop{background:#34291d66}
+.book-panel:has(.book-suggestions:not([hidden])){padding-bottom:calc(94px + env(safe-area-inset-bottom))}
 .book-search header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
 .book-search button{font:inherit;min-height:42px;border:1px solid #e2d3bf;border-radius:9px;background:#fffdf9;color:inherit}
 .book-search .book-close{border:0;background:transparent;font-size:24px;min-width:42px}
 .book-search [hidden]{display:none}
 .book-search .row>label{flex:1;min-width:0}
-.book-search .row>label:first-child{flex:2}
+.book-sura-field{position:relative;flex:2;min-width:0}
+.book-sura-field label{margin-bottom:0}
 .book-search input{margin-top:4px}
 #book-ayah::placeholder{color:#8a7256;opacity:1}
-.book-suggestions{list-style:none;padding:0;margin:4px 0 10px;max-height:144px;overflow:auto;overscroll-behavior:contain}
-.book-suggestions li+li{margin-top:4px}
-.book-suggestions button{width:100%;text-align:start;padding:0 10px;color:#0f6e56}
+.book-suggestions{position:absolute;z-index:1;inset-inline:0;top:calc(100% + 4px);list-style:none;padding:4px;margin:0;max-height:132px;overflow:auto;overscroll-behavior:contain;background:#fffdf9;border:1px solid #ddceba;border-radius:10px;box-shadow:0 6px 16px #34291d26}
+.book-suggestions button{width:100%;text-align:start;padding:0 10px;color:#0f6e56;border:0}
+.book-suggestions button:hover,.book-suggestions button:focus-visible{background:#e4f0e8}
 .book-tabs{margin-bottom:12px}
 .book-tabs button{flex:1}
 .book-tabs button[aria-pressed="true"]{background:#e4f0e8;border-color:#a9c9b6;color:#0f6e56}
@@ -141,10 +143,12 @@ html.direct #viewer{display:flex}
         <button id="book-by-page" type="button" aria-pressed="false">رقم الصفحة</button>
       </div>
       <div class="row" id="book-ayah-fields">
-        <label>السورة<input id="book-sura" type="search" placeholder="مثال: الكهف" autocomplete="off" aria-controls="book-suggestions"></label>
+        <div class="book-sura-field" id="book-sura-field">
+          <label>السورة<input id="book-sura" type="search" placeholder="مثال: الكهف" autocomplete="off" aria-controls="book-suggestions"></label>
+          <ul class="book-suggestions" id="book-suggestions" aria-label="السور المقترحة" hidden></ul>
+        </div>
         <label>الآية<input id="book-ayah" inputmode="numeric" placeholder="١"></label>
       </div>
-      <ul class="book-suggestions" id="book-suggestions" aria-label="السور المقترحة" hidden></ul>
       <label id="book-page-field" hidden>رقم الصفحة<input id="book-page" inputmode="numeric" placeholder="١ إلى ٦٠٤"></label>
       <p id="book-search-status" role="status" hidden></p>
       <button class="book-open" type="submit">افتح الصفحة</button>
@@ -595,6 +599,7 @@ const bookSearch = document.getElementById('book-search');
 const bookLens = document.getElementById('book-lens');
 const bookPanel = document.getElementById('book-panel');
 const bookSura = document.getElementById('book-sura');
+const bookSuraField = document.getElementById('book-sura-field');
 const bookSuggestions = document.getElementById('book-suggestions');
 const bookAyah = document.getElementById('book-ayah');
 const bookPage = document.getElementById('book-page');
@@ -628,7 +633,7 @@ function resolveBookSura(query, matches) {
 function updateBookAyahHint(sura) {
   bookAyah.placeholder = sura ? 'حتى ' + AR(sura.count) : '١';
 }
-bookSura.addEventListener('input', () => {
+function showBookSuggestions() {
   clearBookSuggestions();
   const query = normalizeSuraName(bookSura.value);
   const matches = matchingBookSuras(query);
@@ -650,6 +655,24 @@ bookSura.addEventListener('input', () => {
   }
   bookSuggestions.hidden = !matches.length;
   bookSearchMessage(!matches.length && bookSura.value.trim() ? 'مفيش سورة مطابقة للاسم ده.' : '');
+}
+bookSura.addEventListener('input', showBookSuggestions);
+bookSura.addEventListener('click', () => {
+  if (bookSuggestions.hidden) showBookSuggestions();
+});
+bookPanel.addEventListener('click', event => {
+  if (!bookSuraField.contains(event.target)) clearBookSuggestions();
+});
+bookSuraField.addEventListener('keydown', event => {
+  if (bookSuggestions.hidden) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    bookSura.focus();
+    clearBookSuggestions();
+  } else if (event.key === 'ArrowDown' && event.target === bookSura) {
+    event.preventDefault();
+    bookSuggestions.querySelector('button').focus();
+  }
 });
 function setBookSearchMode(byPage) {
   bookByAyah.setAttribute('aria-pressed', String(!byPage));
