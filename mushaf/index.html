@@ -31,9 +31,22 @@ html.direct #viewer{display:flex}
 .bar .t span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12px;line-height:1.45;color:#8a7256;cursor:pointer}
 .bar .t span.all{display:block}
 .bar .p{font-size:12px;color:#a98761;white-space:nowrap}
-.book-search{padding:8px 12px;border-bottom:1px solid #efe3d3}
-.book-search .row input{flex:1;min-width:0}
-.book-search button{font:inherit;padding:0 14px;border:0;border-radius:8px;background:#0f6e56;color:#fff}
+.book-lens{position:relative;width:42px;height:42px;flex:none;border:1px solid #d8c8b3;border-radius:50%;background:#fffdf9;color:#0f6e56}
+.book-lens::before{content:'';position:absolute;top:10px;left:10px;width:12px;height:12px;border:2px solid;border-radius:50%}
+.book-lens::after{content:'';position:absolute;top:25px;left:24px;width:8px;height:2px;background:currentColor;transform:rotate(45deg)}
+.book-panel{position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,520px);max-width:none;border:0;border-radius:22px 22px 0 0;background:#fff9f1;color:inherit;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+.book-panel::backdrop{background:#34291d66}
+.book-search header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.book-search button{font:inherit;min-height:42px;border:1px solid #e2d3bf;border-radius:9px;background:#fffdf9;color:inherit}
+.book-search .book-close{border:0;background:transparent;font-size:24px;min-width:42px}
+.book-search [hidden]{display:none}
+.book-search .row>label{flex:1;min-width:0}
+.book-search .row>label:first-child{flex:2}
+.book-search input,.book-search select{margin-top:4px}
+.book-tabs{margin-bottom:12px}
+.book-tabs button{flex:1}
+.book-tabs button[aria-pressed="true"]{background:#e4f0e8;border-color:#a9c9b6;color:#0f6e56}
+.book-search .book-open{width:100%;margin-top:10px;background:#0f6e56;color:#fff;border:0}
 .book-search p{margin:6px 0 0;font-size:12px;color:#8a7256}
 .stage{flex:1;position:relative;overflow:auto;display:flex;align-items:flex-start;justify-content:center}
 .stage img{width:100%;max-width:520px;display:block}
@@ -102,6 +115,7 @@ html.direct #viewer{display:flex}
     <button class="x" id="close" aria-label="إغلاق">&times;</button>
     <div class="t"><b id="tname"></b><span id="ward"></span></div>
     <div class="p" id="pnum"></div>
+    <button class="book-lens" id="book-lens" aria-label="ابحث في مصحف المراجعة" aria-haspopup="dialog" hidden></button>
   </div>
 <script>
 // العنوان بيظهر فورًا (الشاشة بتتفتح قبل ما بيانات المصحف تحمّل)، فلازم يتكتب
@@ -113,14 +127,22 @@ html.direct #viewer{display:flex}
     : view ? (n ? 'أخطاء ' + n : 'أخطاء التسميع') : (n || 'التسميع');
 })();
 </script>
-  <form class="book-search" id="book-search" role="search" hidden>
-    <label for="book-query">ابحث في مصحف المراجعة</label>
-    <div class="row">
-      <input id="book-query" type="search" placeholder="مثال: الكهف ١٠ أو ٢٩٣" aria-describedby="book-search-status" required>
-      <button type="submit">بحث</button>
-    </div>
-    <p id="book-search-status" role="status" hidden></p>
-  </form>
+  <dialog class="book-panel" id="book-panel" aria-labelledby="book-search-title">
+    <form class="book-search" id="book-search">
+      <header><strong id="book-search-title">ابحث في المصحف</strong><button class="book-close" id="book-close" type="button" aria-label="إغلاق البحث">&times;</button></header>
+      <div class="row book-tabs">
+        <button id="book-by-ayah" type="button" aria-pressed="true">سورة وآية</button>
+        <button id="book-by-page" type="button" aria-pressed="false">رقم الصفحة</button>
+      </div>
+      <div class="row" id="book-ayah-fields">
+        <label>السورة<select id="book-sura"></select></label>
+        <label>الآية<input id="book-ayah" inputmode="numeric" placeholder="١"></label>
+      </div>
+      <label id="book-page-field" hidden>رقم الصفحة<input id="book-page" inputmode="numeric" placeholder="١ إلى ٦٠٤"></label>
+      <p id="book-search-status" role="status" hidden></p>
+      <button class="book-open" type="submit">افتح الصفحة</button>
+    </form>
+  </dialog>
   <div class="mush"><span id="mjuz"></span><span id="msura"></span></div>
   <div class="stage" id="stage"></div>
   <div class="pnumber" id="mpage"></div>
@@ -554,46 +576,53 @@ function viewHint() {
   if (x) t += '، و' + plural(x, 'خطأ تاني', 'خطأين تانيين', 'أخطاء تانية', 'خطأ تاني') + ' (تردد أو وقف)';
   document.getElementById('hint').textContent = t;
 }
-function normalizeMushafQuery(value) {
-  return value.replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15))
-    .replace(/[\u064b-\u065f\u0670ـ]/g, '')
-    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
-    .trim().replace(/\s+/g, ' ');
+function bookNumber(input) {
+  const value = input.value.trim().replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15));
+  return /^\d+$/.test(value) ? Number(value) : NaN;
 }
 const bookSearch = document.getElementById('book-search');
-const bookQuery = document.getElementById('book-query');
+const bookLens = document.getElementById('book-lens');
+const bookPanel = document.getElementById('book-panel');
+const bookSura = document.getElementById('book-sura');
+const bookAyah = document.getElementById('book-ayah');
+const bookPage = document.getElementById('book-page');
+const bookByAyah = document.getElementById('book-by-ayah');
+const bookByPage = document.getElementById('book-by-page');
 const bookSearchStatus = document.getElementById('book-search-status');
 function bookSearchMessage(message) {
   bookSearchStatus.textContent = message;
   bookSearchStatus.hidden = !message;
 }
-bookQuery.addEventListener('input', () => bookSearchMessage(''));
+function setBookSearchMode(byPage) {
+  bookByAyah.setAttribute('aria-pressed', String(!byPage));
+  bookByPage.setAttribute('aria-pressed', String(byPage));
+  document.getElementById('book-ayah-fields').hidden = byPage;
+  document.getElementById('book-page-field').hidden = !byPage;
+  bookSearchMessage('');
+}
+bookLens.onclick = () => { bookSearchMessage(''); bookPanel.showModal(); };
+document.getElementById('book-close').onclick = () => bookPanel.close();
+bookByAyah.onclick = () => setBookSearchMode(false);
+bookByPage.onclick = () => setBookSearchMode(true);
+bookSearch.addEventListener('input', () => bookSearchMessage(''));
 bookSearch.addEventListener('submit', event => {
   event.preventDefault();
-  const query = normalizeMushafQuery(bookQuery.value);
   let page;
-  if (/^\d+$/.test(query)) {
-    page = Number(query);
-    if (page < 1 || page > PAGE_STARTS.length) {
+  if (bookByPage.getAttribute('aria-pressed') === 'true') {
+    page = bookNumber(bookPage);
+    if (!(page >= 1 && page <= PAGE_STARTS.length)) {
       bookSearchMessage('اكتب رقم صفحة من ١ إلى ٦٠٤.');
       return;
     }
   } else {
-    const [, name, verse] = /^(.*?)(?:\s*(\d+))?$/.exec(query.replace(/^سوره\s+/, ''));
-    const suras = SURAS.map(([title, count], index) => ({ title, count, number: index + 1, key: normalizeMushafQuery(title) }));
-    const exact = suras.find(sura => sura.key === name);
-    const matches = exact ? [exact] : suras.filter(sura => name && sura.key.includes(name));
-    if (matches.length !== 1) {
-      bookSearchMessage(matches.length ? 'اكتب اسم السورة كاملًا. ' + matches.map(sura => sura.title).join('، ') : 'السورة دي مش موجودة. جرّب اسم سورة أو رقم صفحة.');
+    const sura = bookSura.selectedIndex;
+    const [title, count] = SURAS[sura];
+    const ayah = bookAyah.value.trim() ? bookNumber(bookAyah) : 1;
+    if (!(ayah >= 1 && ayah <= count)) {
+      bookSearchMessage('رقم الآية في سورة ' + title + ' من ١ إلى ' + AR(count) + '.');
       return;
     }
-    const [sura] = matches;
-    const ayah = verse === undefined ? 1 : Number(verse);
-    if (ayah < 1 || ayah > sura.count) {
-      bookSearchMessage('رقم الآية في سورة ' + sura.title + ' من ١ إلى ' + AR(sura.count) + '.');
-      return;
-    }
-    page = pageOfAyah(sura.number, ayah);
+    page = pageOfAyah(sura + 1, ayah);
   }
   let target = pages.findIndex(existing => existing >= page);
   if (target < 0) target = pages.length;
@@ -602,8 +631,7 @@ bookSearch.addEventListener('submit', event => {
     counts.splice(target, 0, 0);
   }
   idx = target;
-  bookSearchMessage('صفحة ' + AR(page));
-  bookQuery.blur();
+  bookPanel.close();
   render();
 });
 function startView() {
@@ -615,7 +643,10 @@ function startView() {
   let ps = VIEW.items.length ? pagesForWard(VIEW.items, suraIdx, ayahCount) : VIEW.pg;
   ps = [...new Set([...ps, ...marks.keys(), ...greenPages])].sort((a, b) => a - b);
   if (!ps.length && !VIEW.book) { document.documentElement.classList.remove('direct'); return; }
-  if (VIEW.book) bookSearch.hidden = false;
+  if (VIEW.book) {
+    SURAS.forEach(([name]) => bookSura.add(new Option(name)));
+    bookLens.hidden = false;
+  }
   if (!ps.length) ps = [1];
   pages = ps; ward = ps.slice(); counts = pages.map(() => 0);
   idx = Math.max(0, pages.findIndex(p => marks.has(p)));
