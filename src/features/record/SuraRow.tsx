@@ -109,29 +109,27 @@ export function SuraRow({ value, onChange, onRemove, label, allowRange = true }:
         )}
         {!isRange && (
           <>
-            <div class="w-[62px] shrink-0">
+            <div class={AYAH_FIELD_WIDTH}>
               <input
                 type="number"
                 min={1}
                 max={selectedInfoOf(value.sura)?.count}
                 placeholder="من آية"
                 class={
-                  'w-full border rounded-[11px] px-2 py-3 text-sm text-center text-ink-dark ' +
-                  (errors.fromError ? 'border-red-400' : 'border-hairline')
+                  AYAH_FIELD_CLASS + ' ' + (errors.fromError ? 'border-red-400' : 'border-hairline')
                 }
                 value={value.from || ''}
                 onInput={(e) => onChange({ ...value, from: (e.target as HTMLInputElement).value })}
               />
             </div>
-            <div class="w-[62px] shrink-0">
+            <div class={AYAH_FIELD_WIDTH}>
               <input
                 type="number"
                 min={1}
                 max={selectedInfoOf(value.sura)?.count}
                 placeholder="إلى آية"
                 class={
-                  'w-full border rounded-[11px] px-2 py-3 text-sm text-center text-ink-dark ' +
-                  (errors.toError ? 'border-red-400' : 'border-hairline')
+                  AYAH_FIELD_CLASS + ' ' + (errors.toError ? 'border-red-400' : 'border-hairline')
                 }
                 value={value.to || ''}
                 onInput={(e) => onChange({ ...value, to: (e.target as HTMLInputElement).value })}
@@ -159,6 +157,10 @@ function selectedInfoOf(sura?: string): SuraInfo | undefined {
   return sura ? findSuraByName(sura) : undefined;
 }
 
+export const AYAH_FIELD_WIDTH = 'w-[62px] shrink-0';
+export const AYAH_FIELD_CLASS =
+  'w-full border rounded-[11px] px-2 py-3 text-sm text-center text-ink-dark';
+
 interface ComboProps {
   value: string;
   placeholder: string;
@@ -167,8 +169,6 @@ interface ComboProps {
    * can still be recognised as started — see SuraAssignment.draft. */
   onCommit: (name: string, raw: string) => void;
   ariaLabel?: string;
-  /** Smaller box for inline use (the evaluation card). */
-  compact?: boolean;
   /** On blur, put the box back to `value` when the typed text matches no
    * sura — for callers that only ever hold a resolved sura. */
   revertOnBlur?: boolean;
@@ -183,7 +183,6 @@ export function SuraCombobox({
   placeholder,
   onCommit,
   ariaLabel,
-  compact = false,
   revertOnBlur = false,
 }: ComboProps) {
   const [query, setQuery] = useState(value || '');
@@ -229,20 +228,16 @@ export function SuraCombobox({
   }
 
   return (
-    <div class={compact ? 'w-32 relative' : 'flex-1 min-w-0 relative'}>
+    <div class="flex-1 min-w-0 relative">
       <input
         type="text"
         placeholder={placeholder}
         aria-label={ariaLabel}
         class={
-          (compact
-            ? 'w-full border rounded-lg px-2 py-1 text-sm font-semibold text-forest bg-[#FFFCF3] '
-            : 'w-full border rounded-[11px] px-3.5 py-3 text-sm text-ink-dark ') +
-          (query && (!value || (compact && !findSuraByName(query)))
+          'w-full border rounded-[11px] px-3.5 py-3 text-sm text-ink-dark ' +
+          (query && (!value || (revertOnBlur && !findSuraByName(query)))
             ? 'border-amber-400'
-            : compact
-              ? 'border-mustard/50'
-              : 'border-hairline')
+            : 'border-hairline')
         }
         value={query}
         onFocus={() => setOpen(true)}

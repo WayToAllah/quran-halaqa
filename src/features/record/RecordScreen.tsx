@@ -29,7 +29,7 @@ import { computeNextLoh, computeNextMadi } from '../../domain/nextTask';
 import { suraLabel, findSuraByName } from '../../domain/suras';
 import { buildWhatsAppMessage, normalizeWhatsAppPhone } from '../../domain/whatsapp';
 import { raceTimeout } from '../../domain/raceTimeout';
-import { SuraRow, SuraCombobox } from './SuraRow';
+import { AYAH_FIELD_CLASS, AYAH_FIELD_WIDTH, SuraRow, SuraCombobox } from './SuraRow';
 import { FloatingSaveButton } from './FloatingSaveButton';
 import { useGroupAttendance } from '../../hooks/useGroupAttendance';
 import { GroupAttendanceModal } from './GroupAttendanceModal';
@@ -1071,38 +1071,36 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
                 {suraLabel(item)}
               </div>
             ) : (
-              <div key={i} class="flex items-center gap-1.5 text-sm flex-wrap">
-                {/* A whole-sura assignment carries no `from` — it starts at
-                    ayah 1 by definition, so that's what the teacher should
-                    read, not a bare sura name next to a lone box. */}
-                <span class="text-ink-dark">سورة</span>
+              <div key={i} class="flex items-start gap-2">
                 <SuraCombobox
-                  compact
                   revertOnBlur
                   ariaLabel={`تعديل سورة ${item.sura}`}
                   placeholder="السورة"
                   value={current[i]?.sura ?? item.sura}
                   onCommit={(name) => editPrevSura(which, current, i, name)}
                 />
-                <span class="text-ink-dark">(من</span>
-                <input
-                  type="number"
-                  min={1}
-                  aria-label={`أول آية اتحفظت في ${item.sura}`}
-                  class="w-14 text-center rounded-lg border border-mustard/50 bg-[#FFFCF3] py-1 text-sm font-semibold text-forest"
-                  value={current[i] === list[i] ? item.from || '1' : (current[i]?.from ?? '')}
-                  onInput={(e) => editPrevAyah(which, list, current, i, 'from', e)}
-                />
-                <span class="text-taupe text-xs">إلى</span>
-                <input
-                  type="number"
-                  min={1}
-                  aria-label={`آخر آية اتحفظت في ${item.sura}`}
-                  class="w-14 text-center rounded-lg border border-mustard/50 bg-[#FFFCF3] py-1 text-sm font-semibold text-forest"
-                  value={current[i]?.to ?? ''}
-                  onInput={(e) => editPrevAyah(which, list, current, i, 'to', e)}
-                />
-                <span class="text-ink-dark">)</span>
+                <div class={AYAH_FIELD_WIDTH}>
+                  <input
+                    type="number"
+                    min={1}
+                    placeholder="من آية"
+                    aria-label={`أول آية اتحفظت في ${item.sura}`}
+                    class={AYAH_FIELD_CLASS + ' border-hairline'}
+                    value={current[i] === list[i] ? item.from || '1' : (current[i]?.from ?? '')}
+                    onInput={(e) => editPrevAyah(which, list, current, i, 'from', e)}
+                  />
+                </div>
+                <div class={AYAH_FIELD_WIDTH}>
+                  <input
+                    type="number"
+                    min={1}
+                    placeholder="إلى آية"
+                    aria-label={`آخر آية اتحفظت في ${item.sura}`}
+                    class={AYAH_FIELD_CLASS + ' border-hairline'}
+                    value={current[i]?.to ?? ''}
+                    onInput={(e) => editPrevAyah(which, list, current, i, 'to', e)}
+                  />
+                </div>
               </div>
             ),
           )}
