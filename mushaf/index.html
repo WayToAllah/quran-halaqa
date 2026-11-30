@@ -57,14 +57,16 @@ html.direct #viewer{display:flex}
 .hdr span{font-size:22px;color:#a98761;line-height:1.1;display:inline-block}
 .bsm{text-align:center;line-height:1.75;color:#1a1a1a;white-space:nowrap}
 .miss{padding:40px 24px;text-align:center;color:#993c1d;font-size:14px;line-height:1.8}
-.nav{position:absolute;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;background:rgba(255,252,246,.92);border:1px solid #e6d6c1;font-size:20px;color:#a98761}
+.page-nav{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;flex:none;width:100%;max-width:520px;margin:0 auto;padding:2px 10px 4px}
+.page-nav[hidden]{display:none}
+.nav{width:44px;height:44px;border-radius:50%;background:#fffcf6;border:1px solid #e6d6c1;font-size:24px;color:#8a6c48;cursor:pointer}
+.nav:disabled{visibility:hidden}
 .mush{display:flex;align-items:center;justify-content:space-between;padding:3px 16px 0;font-size:11.5px;font-weight:600;color:#b0906c;letter-spacing:.2px}
-.pnumber{text-align:center;padding:0 0 8px;font-size:12px;font-weight:600;color:#b0906c}
+.pnumber{text-align:center;font-size:12px;font-weight:600;color:#b0906c}
 .stage img,.sheet{transition:transform .18s ease,opacity .18s ease}
 .stage.drag img,.stage.drag .sheet{transition:none}
 .swipehint{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:rgba(28,28,27,.78);color:#fff;font-size:12px;padding:5px 12px;border-radius:20px;pointer-events:none;opacity:0;transition:opacity .25s}
 .swipehint.on{opacity:1}
-.nav.r{right:6px}.nav.l{left:6px}
 .undo{width:40px;height:40px;border-radius:50%;background:#fffdf9;border:1px solid #e6d6c1;font-size:19px;color:#55554f;flex:0 0 auto}
 .add{flex:1;height:52px;border-radius:12px;background:#fcebeb;border:2px solid #e24b4a;color:#791f1f;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:8px}
 .add b{font-size:24px;font-weight:600;line-height:1}
@@ -145,7 +147,11 @@ html.direct #viewer{display:flex}
   </dialog>
   <div class="mush"><span id="mjuz"></span><span id="msura"></span></div>
   <div class="stage" id="stage"></div>
-  <div class="pnumber" id="mpage"></div>
+  <nav class="page-nav" id="page-nav" aria-label="التنقّل بين صفحات المصحف" hidden>
+    <button class="nav" id="prev" type="button" aria-label="الصفحة السابقة">&#8250;</button>
+    <div class="pnumber" id="mpage"></div>
+    <button class="nav" id="next" type="button" aria-label="الصفحة التالية">&#8249;</button>
+  </nav>
   <div class="swipehint" id="shint"></div>
   <div class="foot">
     <button class="undo" id="undo" aria-label="تراجع">&#8630;</button>
@@ -666,7 +672,7 @@ async function render() {
   label(p);
   st.innerHTML = '<div class="sheet" style="opacity:0"></div>';
   const sheet = st.querySelector('.sheet');
-  addNav(st);
+  updateNav();
   try {
     const rows = await loadPage(p);
     await ensureFontsFor(p);
@@ -689,17 +695,18 @@ async function render() {
     if (!sheet.isConnected) return;
     console.error('render failed', e);
     st.innerHTML = '<div class="miss">تعذّر تحميل صفحة ' + AR(p) + '.<br>لو انت أوفلاين، افتحها مرة وانت متصل.</div>';
-    addNav(st);
   }
   st.scrollTop = 0;
   total();
 }
-function addNav(st) {
-  if (idx > 0 || pages[0] > 1) st.insertAdjacentHTML('beforeend', '<button class="nav r" id="prev">&#8250;</button>');
-  if (idx < pages.length - 1 || pages[pages.length - 1] < 604) st.insertAdjacentHTML('beforeend', '<button class="nav l" id="next">&#8249;</button>');
-  const pv = document.getElementById('prev'), nx = document.getElementById('next');
-  if (pv) pv.onclick = () => goTo(idx - 1, -1);
-  if (nx) nx.onclick = () => goTo(idx + 1, 1);
+const prevPage = document.getElementById('prev');
+const nextPage = document.getElementById('next');
+prevPage.onclick = () => goTo(idx - 1, -1);
+nextPage.onclick = () => goTo(idx + 1, 1);
+function updateNav() {
+  document.getElementById('page-nav').hidden = false;
+  prevPage.disabled = idx === 0 && pages[0] === 1;
+  nextPage.disabled = idx === pages.length - 1 && pages[idx] === PAGE_STARTS.length;
 }
 function label(p) {
   const w = ward.indexOf(p);
