@@ -42,7 +42,11 @@ html.direct #viewer{display:flex}
 .book-search [hidden]{display:none}
 .book-search .row>label{flex:1;min-width:0}
 .book-search .row>label:first-child{flex:2}
-.book-search input,.book-search select{margin-top:4px}
+.book-search input{margin-top:4px}
+#book-ayah::placeholder{color:#8a7256;opacity:1}
+.book-suggestions{list-style:none;padding:0;margin:4px 0 10px;max-height:144px;overflow:auto;overscroll-behavior:contain}
+.book-suggestions li+li{margin-top:4px}
+.book-suggestions button{width:100%;text-align:start;padding:0 10px;color:#0f6e56}
 .book-tabs{margin-bottom:12px}
 .book-tabs button{flex:1}
 .book-tabs button[aria-pressed="true"]{background:#e4f0e8;border-color:#a9c9b6;color:#0f6e56}
@@ -137,9 +141,10 @@ html.direct #viewer{display:flex}
         <button id="book-by-page" type="button" aria-pressed="false">رقم الصفحة</button>
       </div>
       <div class="row" id="book-ayah-fields">
-        <label>السورة<select id="book-sura"></select></label>
+        <label>السورة<input id="book-sura" type="search" placeholder="مثال: الكهف" autocomplete="off" aria-controls="book-suggestions"></label>
         <label>الآية<input id="book-ayah" inputmode="numeric" placeholder="١"></label>
       </div>
+      <ul class="book-suggestions" id="book-suggestions" aria-label="السور المقترحة" hidden></ul>
       <label id="book-page-field" hidden>رقم الصفحة<input id="book-page" inputmode="numeric" placeholder="١ إلى ٦٠٤"></label>
       <p id="book-search-status" role="status" hidden></p>
       <button class="book-open" type="submit">افتح الصفحة</button>
@@ -590,6 +595,7 @@ const bookSearch = document.getElementById('book-search');
 const bookLens = document.getElementById('book-lens');
 const bookPanel = document.getElementById('book-panel');
 const bookSura = document.getElementById('book-sura');
+const bookSuggestions = document.getElementById('book-suggestions');
 const bookAyah = document.getElementById('book-ayah');
 const bookPage = document.getElementById('book-page');
 const bookByAyah = document.getElementById('book-by-ayah');
@@ -599,18 +605,68 @@ function bookSearchMessage(message) {
   bookSearchStatus.textContent = message;
   bookSearchStatus.hidden = !message;
 }
+function normalizeSuraName(value) {
+  return value.replace(/[\u064b-\u065f\u0670ـ]/g, '').replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim().replace(/\s+/g, ' ').replace(/^سوره /, '');
+}
+const bookSuras = SURAS.map(([name, count], index) => ({
+  name, count, number: index + 1, key: normalizeSuraName(name)
+}));
+function matchingBookSuras(query) {
+  if (!query) return [];
+  const rank = sura => sura.key === query ? 0 : sura.key.startsWith(query) ? 1 : 2;
+  return bookSuras.filter(sura => sura.key.includes(query)).sort((left, right) => rank(left) - rank(right));
+}
+function clearBookSuggestions() {
+  bookSuggestions.replaceChildren();
+  bookSuggestions.hidden = true;
+}
+function resolveBookSura(query, matches) {
+  const first = matches[0];
+  return first && (first.key === query || matches.length === 1) ? first : null;
+}
+function updateBookAyahHint(sura) {
+  bookAyah.placeholder = sura ? 'حتى ' + AR(sura.count) : '١';
+}
+bookSura.addEventListener('input', () => {
+  clearBookSuggestions();
+  const query = normalizeSuraName(bookSura.value);
+  const matches = matchingBookSuras(query);
+  updateBookAyahHint(resolveBookSura(query, matches));
+  for (const sura of matches) {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = sura.name;
+    button.onclick = () => {
+      bookSura.value = sura.name;
+      updateBookAyahHint(sura);
+      clearBookSuggestions();
+      bookSearchMessage('');
+      bookAyah.focus();
+    };
+    item.append(button);
+    bookSuggestions.append(item);
+  }
+  bookSuggestions.hidden = !matches.length;
+  bookSearchMessage(!matches.length && bookSura.value.trim() ? 'مفيش سورة مطابقة للاسم ده.' : '');
+});
 function setBookSearchMode(byPage) {
   bookByAyah.setAttribute('aria-pressed', String(!byPage));
   bookByPage.setAttribute('aria-pressed', String(byPage));
   document.getElementById('book-ayah-fields').hidden = byPage;
   document.getElementById('book-page-field').hidden = !byPage;
+  clearBookSuggestions();
   bookSearchMessage('');
 }
 bookLens.onclick = () => { bookSearchMessage(''); bookPanel.showModal(); };
 document.getElementById('book-close').onclick = () => bookPanel.close();
+bookPanel.addEventListener('close', clearBookSuggestions);
 bookByAyah.onclick = () => setBookSearchMode(false);
 bookByPage.onclick = () => setBookSearchMode(true);
-bookSearch.addEventListener('input', () => bookSearchMessage(''));
+bookSearch.addEventListener('input', event => {
+  if (event.target !== bookSura) bookSearchMessage('');
+});
 bookSearch.addEventListener('submit', event => {
   event.preventDefault();
   let page;
@@ -621,14 +677,20 @@ bookSearch.addEventListener('submit', event => {
       return;
     }
   } else {
-    const sura = bookSura.selectedIndex;
-    const [title, count] = SURAS[sura];
-    const ayah = bookAyah.value.trim() ? bookNumber(bookAyah) : 1;
-    if (!(ayah >= 1 && ayah <= count)) {
-      bookSearchMessage('رقم الآية في سورة ' + title + ' من ١ إلى ' + AR(count) + '.');
+    const query = normalizeSuraName(bookSura.value);
+    const matches = matchingBookSuras(query);
+    const sura = resolveBookSura(query, matches);
+    if (!sura) {
+      bookSearchMessage(matches.length ? 'اختار سورة من الاقتراحات.' : 'اكتب اسم السورة.');
+      bookSura.focus();
       return;
     }
-    page = pageOfAyah(sura + 1, ayah);
+    const ayah = bookAyah.value.trim() ? bookNumber(bookAyah) : 1;
+    if (!(ayah >= 1 && ayah <= sura.count)) {
+      bookSearchMessage('رقم الآية في سورة ' + sura.name + ' من ١ إلى ' + AR(sura.count) + '.');
+      return;
+    }
+    page = pageOfAyah(sura.number, ayah);
   }
   let target = pages.findIndex(existing => existing >= page);
   if (target < 0) target = pages.length;
@@ -649,10 +711,7 @@ function startView() {
   let ps = VIEW.items.length ? pagesForWard(VIEW.items, suraIdx, ayahCount) : VIEW.pg;
   ps = [...new Set([...ps, ...marks.keys(), ...greenPages])].sort((a, b) => a - b);
   if (!ps.length && !VIEW.book) { document.documentElement.classList.remove('direct'); return; }
-  if (VIEW.book) {
-    SURAS.forEach(([name]) => bookSura.add(new Option(name)));
-    bookLens.hidden = false;
-  }
+  if (VIEW.book) bookLens.hidden = false;
   if (!ps.length) ps = [1];
   pages = ps; ward = ps.slice(); counts = pages.map(() => 0);
   idx = Math.max(0, pages.findIndex(p => marks.has(p)));
