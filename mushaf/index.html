@@ -57,6 +57,11 @@ html.direct #viewer{display:flex}
 .stage{flex:1;position:relative;overflow:auto;display:flex;align-items:flex-start;justify-content:center}
 .stage img{width:100%;max-width:520px;display:block}
 .sheet{width:100%;max-width:520px;padding:2px 10px 6px;direction:rtl}
+.sheet.ws-sheet{height:100%;padding:0}
+.ws-sheet svg{display:block;width:100%;height:100%}
+.ws-sheet .w:is(.m,.h,.g,.sel) path:not([fill="none"]){fill:currentColor}
+.page-source{display:block;color:inherit;font-size:10px;line-height:1.3}
+.page-source[hidden]{display:none}
 .ln{position:relative;white-space:nowrap;color:#1a1a1a}
 .seg{position:absolute;top:0;white-space:nowrap;transform-origin:right center;direction:rtl;unicode-bidi:bidi-override}
 .hdr{text-align:center;margin:0;line-height:1}
@@ -158,7 +163,7 @@ html.direct #viewer{display:flex}
   <div class="stage" id="stage"></div>
   <nav class="page-nav" id="page-nav" aria-label="التنقّل بين صفحات المصحف" hidden>
     <button class="nav" id="prev" type="button" aria-label="الصفحة السابقة">&#8250;</button>
-    <div class="pnumber" id="mpage"></div>
+    <div class="pnumber"><div id="mpage"></div><a class="page-source" id="page-source" href="https://github.com/quran-ws/quran-svg-elements/tree/v2.0.0" target="_blank" rel="noopener noreferrer" hidden>quran.ws</a></div>
     <button class="nav" id="next" type="button" aria-label="الصفحة التالية">&#8249;</button>
   </nav>
   <div class="swipehint" id="shint"></div>
@@ -292,9 +297,6 @@ sEl.addEventListener('change', () => { fEl.value = 1; tEl.value = ayahCount(sura
 [fEl, tEl].forEach(e => e.addEventListener('input', calc));
 calc();
 
-function pad(p) { return String(p).padStart(3, '0'); }
-
-let PAGEDATA = null;
 const SRC_W = 1024, MAXK = 1.12;
 let FONTMAP = null;
 const fontLoaded = new Map();
@@ -326,9 +328,75 @@ async function loadPage(p) {
     pageCache.set(p, fetch(`data/${p}.json`).then((r) => {
       if (!r.ok) throw new Error('page ' + p);
       return r.json();
+    }).catch(error => {
+      pageCache.delete(p);
+      throw error;
     }));
   }
   return pageCache.get(p);
+}
+
+const QURAN_WS_PAGES = 'https://cdn.quran.ws/svg/elements/v2.0.0/words/pages/';
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const SVG_ATTRS = new Set(['viewBox', 'transform', 'd', 'fill', 'fill-rule', 'data-line']);
+async function loadVectorPage(p) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4000);
+  try {
+    const file = String(p).padStart(3, '0') + '.svg';
+    const response = await fetch(QURAN_WS_PAGES + file, {
+      signal: controller.signal, referrerPolicy: 'no-referrer'
+    });
+    if (!response.ok) return null;
+    const xml = new DOMParser().parseFromString(await response.text(), 'image/svg+xml');
+    const svg = xml.documentElement;
+    if (svg.localName !== 'svg' || svg.namespaceURI !== SVG_NS ||
+        svg.getAttribute('data-page') !== String(p) || svg.getAttribute('data-edition') !== 'kfgqpc-1441' ||
+        !svg.hasAttribute('viewBox') || xml.doctype) return null;
+
+    // Import only the geometry and the word identifiers from the external SVG.
+    for (const el of [svg, ...svg.querySelectorAll('*')]) {
+      if (el.namespaceURI !== SVG_NS || !['svg', 'g', 'path'].includes(el.localName)) return null;
+      const id = el.localName === 'g' && el.getAttribute('data-word-key');
+      for (const attr of [...el.attributes]) {
+        const validFill = attr.name !== 'fill' || /^(?:[a-z]+|#[\da-f]{3,8})$/i.test(attr.value);
+        if (!SVG_ATTRS.has(attr.name) || !validFill) el.removeAttributeNode(attr);
+      }
+      if (id && /^\d+:\d+:\d+$/.test(id)) {
+        el.classList.add('w');
+        el.dataset.id = id;
+      }
+    }
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'صفحة ' + AR(p) + ' من المصحف');
+    return svg;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function matchesPrintedLines(svg, lineRows, last) {
+  if (!svg) return false;
+  const vectorLines = new Map();
+  for (const word of svg.querySelectorAll('.w')) {
+    const line = word.closest('[data-line]')?.getAttribute('data-line');
+    if (!line || !/^\d+$/.test(line)) return false;
+    const number = Number(line);
+    if (!vectorLines.has(number)) vectorLines.set(number, []);
+    vectorLines.get(number).push(word.dataset.id);
+  }
+  const idsInLine = row => (row.w || [])
+    .filter(w => Number.isInteger(w.p) && w.p !== last[w.k]).map(w => w.k + ':' + w.p);
+  const localLines = lineRows.map(idsInLine).filter(ids => ids.length);
+  if (!vectorLines.size || vectorLines.size !== localLines.length) return false;
+  const orderedVectorLines = [...vectorLines.keys()].sort((a, b) => a - b);
+  return localLines.every((ids, i) => {
+    const remoteIds = vectorLines.get(orderedVectorLines[i]);
+    const remoteKeys = new Set(remoteIds);
+    return remoteIds.length === ids.length && remoteKeys.size === ids.length && ids.every(id => remoteKeys.has(id));
+  });
 }
 
 function fit(sheet) {
@@ -738,7 +806,6 @@ function startView() {
   if (!ps.length) ps = [1];
   pages = ps; ward = ps.slice(); counts = pages.map(() => 0);
   idx = Math.max(0, pages.findIndex(p => marks.has(p)));
-  pages.forEach(pp => ensureFontsFor(pp));
   document.querySelector('.wrap').style.display = 'none';
   document.querySelector('.bar .t b').textContent = VIEW.book ? (VIEW.name || 'مصحف المراجعة')
     : VIEW.name ? 'أخطاء ' + VIEW.name : 'أخطاء التسميع';
@@ -751,27 +818,29 @@ function startView() {
 async function render() {
   const st = document.getElementById('stage');
   const p = pages[idx];
+  const source = document.getElementById('page-source');
+  source.hidden = true;
   label(p);
   st.innerHTML = '<div class="sheet" style="opacity:0"></div>';
   const sheet = st.querySelector('.sheet');
   updateNav();
   try {
-    const rows = await loadPage(p);
-    await ensureFontsFor(p);
+    const [rows, svg] = await Promise.all([loadPage(p), loadVectorPage(p)]);
     if (!sheet.isConnected) return;
     const lineRows = rows.filter(l => l.t !== 'h' && l.t !== 'b');
-    sheet.innerHTML = rows.map(l =>
-      l.t === 'h' ? '<div class="hdr"><span style="font-family:' + l.f + '">' + l.c + '</span></div>'
-      : l.t === 'b' ? '<div class="bsm" style="font-family:' + l.f + '">' + l.c + '</div>'
-      : '<div class="ln"><span class="seg" style="font-family:' + l.f + '" data-x0="' + l.x0 + '" data-x1="' + l.x1
-        + '">' + l.g + '</span></div>').join('');
-    // آخر "كلمة" في كل آية هي علامة رقم الآية — مش بتتعلّم
+    // آخر "كلمة" في الآية هي علامة رقم الآية. مفاتيح الكلمات محفوظة في روابط المراجعة.
+    const words = lineRows.flatMap(l => l.w || []);
     const last = {};
-    lineRows.forEach(l => (l.w || []).forEach(w => { if (!(last[w.k] >= w.p)) last[w.k] = w.p; }));
-    sheet.querySelectorAll('.seg').forEach((s, i) => { s._w = lineRows[i].w || []; s._p = p; s._last = last; });
-    await document.fonts.ready;
+    words.forEach(w => { if (!(last[w.k] >= w.p)) last[w.k] = w.p; });
+    if (matchesPrintedLines(svg, lineRows, last)) {
+      sheet.classList.add('ws-sheet');
+      sheet.append(document.importNode(svg, true));
+      paintMarks();
+      source.hidden = false;
+    } else {
+      await renderLocalPage(sheet, p, rows, lineRows, last);
+    }
     if (!sheet.isConnected) return;
-    fit(sheet);
     sheet.style.opacity = '1';
   } catch (e) {
     if (!sheet.isConnected) return;
@@ -780,6 +849,19 @@ async function render() {
   }
   st.scrollTop = 0;
   total();
+}
+async function renderLocalPage(sheet, p, rows, lineRows, last) {
+  await ensureFontsFor(p);
+  if (!sheet.isConnected) return;
+  sheet.innerHTML = rows.map(l =>
+    l.t === 'h' ? '<div class="hdr"><span style="font-family:' + l.f + '">' + l.c + '</span></div>'
+    : l.t === 'b' ? '<div class="bsm" style="font-family:' + l.f + '">' + l.c + '</div>'
+    : '<div class="ln"><span class="seg" style="font-family:' + l.f + '" data-x0="' + l.x0 + '" data-x1="' + l.x1
+      + '">' + l.g + '</span></div>').join('');
+  sheet.querySelectorAll('.seg').forEach((s, i) => { s._w = lineRows[i].w || []; s._p = p; s._last = last; });
+  await document.fonts.ready;
+  if (!sheet.isConnected) return;
+  fit(sheet);
 }
 const prevPage = document.getElementById('prev');
 const nextPage = document.getElementById('next');
@@ -874,7 +956,6 @@ function startEmbedded() {
   pages = [...new Set([...pages, ...marks.keys()])].sort((a, b) => a - b);
   counts = pages.map(() => 0); idx = Math.max(0, pages.indexOf(ward[0]));
   counts[idx] = EMBED.rx;
-  pages.forEach((pp) => ensureFontsFor(pp));
   document.querySelector('.bar .t b').textContent = EMBED.name || 'التسميع';
   // كل سورة بآياتها كتلة واحدة (مسافات ثابتة) عشان السطر ينزل بين السور مش جواها
   const wardText = EMBED.items
@@ -891,7 +972,6 @@ document.getElementById('go').onclick = () => {
   calc();
   if (!pages.length) return;
   counts = pages.map(() => 0); idx = 0; ward = pages.slice(); marks.clear(); actions.length = 0; segs.clear();
-  pages.forEach((pp) => ensureFontsFor(pp));
   document.querySelector('.bar .t b').textContent = (EMBED && EMBED.name) || 'التسميع';
   document.getElementById('ward').textContent = ((EMBED && EMBED.ward) || 'اللوح') + '، ' + sEl.value + ' ' + AR(fEl.value) + '-' + AR(tEl.value);
   document.getElementById('viewer').classList.add('on');
@@ -910,11 +990,11 @@ function goTo(n, dir) {
   if (n < 0) {
     const before = pages[0] - 1;
     if (before < 1) { flash('دي أول صفحة في المصحف'); return; }
-    pages.unshift(before); counts.unshift(0); ensureFontsFor(before); n = 0;
+    pages.unshift(before); counts.unshift(0); n = 0;
   } else if (n > pages.length - 1) {
     const after = pages[pages.length - 1] + 1;
     if (after > 604) { flash('دي آخر صفحة في المصحف'); return; }
-    pages.push(after); counts.push(0); ensureFontsFor(after);
+    pages.push(after); counts.push(0);
   }
   idx = n; render();
   const img = document.querySelector('.stage .sheet') || document.querySelector('.stage img');
@@ -1033,7 +1113,7 @@ function commitSeg(p, ids) {
 }
 (function () {
   const st = document.getElementById('stage');
-  const words = () => [...st.querySelectorAll('.w')];
+  const words = () => [...st.querySelectorAll('.w')].sort((a, b) => cmpId(a.dataset.id, b.dataset.id));
   function preview() {
     const ws = words();
     const a = ws.indexOf(SEL.start), b = ws.indexOf(SEL.cur);
@@ -1049,7 +1129,11 @@ function commitSeg(p, ids) {
       skipClick = true;
       setTimeout(() => { skipClick = false; }, 400);
       if (commit && SEL.ids.length > 1) { commitSeg(pages[idx], SEL.ids); paintMarks(); total(); }
-      else if (commit && SEL.ids.length === 1) { skipClick = false; SEL.start.click(); skipClick = true; }
+      else if (commit && SEL.ids.length === 1) {
+        skipClick = false;
+        SEL.start.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        skipClick = true;
+      }
     }
     SEL = null;
   }
