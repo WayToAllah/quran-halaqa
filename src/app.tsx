@@ -1,3 +1,4 @@
+import { useAndroidBack } from './hooks/useAndroidBack';
 import { useRef, useState } from 'preact/hooks';
 import { useAppBarHeight } from './ui/appBar';
 import { ToastProvider } from './ui/ToastProvider';
@@ -38,6 +39,7 @@ function AppShell() {
   const headerRef = useRef<HTMLElement>(null);
   useAppBarHeight(headerRef);
   const online = useOnlineStatus();
+  useAndroidBack(auth.status === 'ready' && tab !== 'record' ? () => setTab('record') : undefined);
 
   if (auth.status === 'loading' || auth.status === 'checking-membership') {
     return <LoginScreen auth={auth} />;

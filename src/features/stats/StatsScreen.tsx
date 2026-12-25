@@ -1,3 +1,4 @@
+import { useModalBack } from '../../hooks/useAndroidBack';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useStudents } from '../../hooks/useStudents';
@@ -330,6 +331,8 @@ export function StatsScreen() {
   const [cardOpen, setCardOpen] = useState(false);
   const [cardBusy, setCardBusy] = useState(false);
   const [pagesCardOpen, setPagesCardOpen] = useState(false);
+  useModalBack(pagesCardOpen ? () => setPagesCardOpen(false) : undefined);
+  useModalBack(cardOpen ? () => setCardOpen(false) : undefined);
   const [cardPng, setCardPng] = useState<Blob | null>(null);
   const [pagesCardPng, setPagesCardPng] = useState<Blob | null>(null);
   const [shareNote, setShareNote] = useState('');

@@ -29,6 +29,45 @@ beforeEach(() => {
 });
 
 describe('MushafModal', () => {
+  it('on Android only accepts public marks from its own remote viewer', async () => {
+    vi.stubEnv('MODE', 'android');
+    // Capture the frame navigation locally without making a network request.
+    const setSrc = vi.spyOn(HTMLIFrameElement.prototype, 'src', 'set').mockImplementation(() => {});
+    const source = {} as Window;
+    vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockReturnValue(source);
+    const onCount = vi.fn();
+    const origin = 'https://waytoallah.github.io';
+    const link = origin + '/quran-halaqa/mushaf/?e=3.2.1';
+    const data = { type: 'mushaf-count', id: 'r_1', count: 1, link };
+    try {
+      render(
+        <MushafModal
+          label="اللوح"
+          list={[{ sura: 'النبأ', from: '1', to: '40' }]}
+          studentName="زيد"
+          phone="201000000000"
+          token="r_1"
+          onCount={onCount}
+          onClose={vi.fn()}
+        />,
+      );
+      const target = new URL(setSrc.mock.calls[0][0]);
+      expect(target.origin + target.pathname).toBe(origin + '/quran-halaqa/mushaf/');
+      expect(target.searchParams.has('n')).toBe(false);
+      expect(target.searchParams.has('ph')).toBe(false);
+      window.dispatchEvent(new MessageEvent('message', { origin, data, source: window }));
+      window.dispatchEvent(
+        new MessageEvent('message', { origin: 'https://example.org', data, source }),
+      );
+      expect(onCount).not.toHaveBeenCalled();
+      window.dispatchEvent(new MessageEvent('message', { origin, data, source }));
+      await waitFor(() => expect(onCount).toHaveBeenCalledWith(1, link));
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('opens the viewer on the ward being recited', () => {
     renderModal();
     const frame = screen.getByTestId('mushaf-frame') as HTMLIFrameElement;

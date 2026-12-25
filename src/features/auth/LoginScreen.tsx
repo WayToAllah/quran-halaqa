@@ -63,14 +63,20 @@ export function LoginScreen({ auth }: Props) {
 
   return (
     <div
-      class="fixed inset-0 z-50 flex items-center justify-center p-6"
+      class="fixed inset-0 z-50 flex flex-col overflow-y-auto px-5 py-6"
       style={{ background: 'linear-gradient(165deg, #0F3D2E, #0A2E22)' }}
       dir="rtl"
     >
-      <div class="w-full max-w-sm bg-white rounded-2xl shadow-xl p-8 text-center space-y-4">
-        <div class="text-4xl">📖</div>
+      <div class="m-auto w-full max-w-sm bg-white rounded-2xl shadow-xl px-6 py-7 text-center space-y-4">
+        <img
+          class="mx-auto rounded-2xl"
+          src={import.meta.env.BASE_URL + 'icons/icon-192.png'}
+          width="68"
+          height="68"
+          alt=""
+        />
         <h1 class="text-xl font-extrabold text-ink-dark">متابعة حفظ القرآن</h1>
-        <p class="text-sm text-taupe">{statusText}</p>
+        <p class="text-sm text-[#645C51]">{statusText}</p>
 
         {auth.status === 'unreachable' && (
           <div class="space-y-2">
@@ -106,24 +112,30 @@ export function LoginScreen({ auth }: Props) {
         {showForm && (
           <form class="space-y-3 text-right" onSubmit={handleSubmit}>
             <div class="space-y-1">
-              <label class="text-xs font-semibold text-[#5B5646]">البريد الإلكتروني</label>
+              <label class="text-sm font-semibold text-[#5B5646]" for="login-email">
+                البريد الإلكتروني
+              </label>
               <input
+                id="login-email"
                 type="email"
                 required
                 dir="ltr"
-                class="w-full border border-hairline rounded-xl px-3.5 py-2.5 text-sm text-left text-ink-dark focus:outline-none focus:ring-2 focus:ring-forest"
+                class="w-full border border-hairline rounded-xl px-3.5 py-2.5 text-base text-left text-ink-dark focus:outline-none focus:ring-2 focus:ring-forest"
                 value={email}
                 onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
                 autocomplete="username"
               />
             </div>
             <div class="space-y-1">
-              <label class="text-xs font-semibold text-[#5B5646]">كلمة السر</label>
+              <label class="text-sm font-semibold text-[#5B5646]" for="login-password">
+                كلمة السر
+              </label>
               <input
+                id="login-password"
                 type="password"
                 required
                 dir="ltr"
-                class="w-full border border-hairline rounded-xl px-3.5 py-2.5 text-sm text-left text-ink-dark focus:outline-none focus:ring-2 focus:ring-forest"
+                class="w-full border border-hairline rounded-xl px-3.5 py-2.5 text-base text-left text-ink-dark focus:outline-none focus:ring-2 focus:ring-forest"
                 value={password}
                 onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
                 autocomplete="current-password"
@@ -144,11 +156,16 @@ export function LoginScreen({ auth }: Props) {
             </button>
             <button
               type="button"
-              class="text-xs text-taupe underline block mx-auto"
+              class="text-sm text-forest underline block mx-auto py-2"
               onClick={handleReset}
             >
               نسيت كلمة السر؟
             </button>
+            {import.meta.env.MODE === 'android' && (
+              <p class="text-center text-xs leading-5 text-[#645C51] border-t border-hairline pt-3">
+                نسخة أندرويد التجريبية · أي تعديل هيتحفظ في بيانات حلقتك الفعلية.
+              </p>
+            )}
           </form>
         )}
       </div>

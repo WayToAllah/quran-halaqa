@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { CHILD_STATS_BASE_URL } from '../../config';
+import { useModalBack } from '../../hooks/useAndroidBack';
 import {
   mushafLink,
   readMushafCount,
@@ -55,24 +57,30 @@ export function MushafModal({
   onState,
   onClose,
 }: Props) {
+  // The installed app's local origin only hosts the teacher bundle. Keep names
+  // and parent phone numbers out of the remote viewer's query string.
+  const android = import.meta.env.MODE === 'android';
+  const remote = android ? new URL('../mushaf/', CHILD_STATS_BASE_URL) : null;
+  const viewerOrigin = remote?.origin ?? window.location.origin;
+  const frame = useRef<HTMLIFrameElement>(null);
   const src = mushafLink(list, {
-    name: studentName,
+    base: remote?.href,
+    name: android ? undefined : studentName,
     ward: label,
     token,
-    phone,
+    phone: android ? undefined : phone,
     restore: restore ?? undefined,
     history,
   });
   const closedRef = useRef(false);
-  // The viewer draws its own header with the name and the ward, so this frame
-  // adds none of its own. Until the viewer reports that it is showing the ward
-  // there may be nothing on screen to close with, hence the temporary button.
+  // Until the viewer reports that it is showing the ward there may be
+  // nothing on screen to close with, hence the temporary button.
   const [viewerUp, setViewerUp] = useState(false);
 
   useEffect(() => {
     function onMessage(e: MessageEvent) {
-      // Only same-origin messages are ours; the viewer is served from this site.
-      if (e.origin !== window.location.origin) return;
+      if (e.origin !== viewerOrigin) return;
+      if (android && (!e.source || e.source !== frame.current?.contentWindow)) return;
       if (isMushafReady(e.data, token)) {
         setViewerUp(true);
         return;
@@ -82,13 +90,14 @@ export function MushafModal({
       closedRef.current = true;
       const state = readMushafState(e.data, token);
       if (onCount && state) onState?.(state);
-      onCount?.(count, readMushafMarksLink(e.data, token, window.location.origin));
+      onCount?.(count, readMushafMarksLink(e.data, token, viewerOrigin));
       onClose();
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [token, onCount, onState, onClose]);
+  }, [token, onCount, onState, onClose, viewerOrigin, android]);
 
+  useModalBack(src ? onClose : undefined, viewerUp && !!onCount);
   if (!src) return null;
 
   return (
@@ -103,9 +112,20 @@ export function MushafModal({
           >
             &times;
           </button>
+          {android && <span class="text-xs text-taupe">فتح المصحف يحتاج اتصالًا بالإنترنت</span>}
         </div>
       )}
-      <iframe title="المصحف" src={src} class="flex-1 w-full border-0" data-testid="mushaf-frame" />
+      {android && (
+        <div class="bg-white text-center text-sm font-bold text-ink-dark py-1">{studentName}</div>
+      )}
+      <iframe
+        ref={frame}
+        title="المصحف"
+        src={src}
+        referrerPolicy="no-referrer"
+        class="flex-1 w-full border-0"
+        data-testid="mushaf-frame"
+      />
     </div>
   );
 }

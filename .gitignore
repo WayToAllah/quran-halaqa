@@ -31,3 +31,8 @@ serviceAccountKey.json
 service-account*.json
 rtdb-export*.json
 *.firebase-adminsdk-*.json
+
+# Capacitor builds use their own assets, separate from GitHub Pages.
+dist-android/
+*.keystore
+*.jks

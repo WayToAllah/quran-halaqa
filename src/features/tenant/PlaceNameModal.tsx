@@ -1,3 +1,4 @@
+import { useModalBack } from '../../hooks/useAndroidBack';
 import { useState } from 'preact/hooks';
 import { validatePlaceName } from '../../domain/mosqueSetup';
 
@@ -28,6 +29,7 @@ export function PlaceNameModal({ title, fields, saveLabel, onSave, onClose }: Pr
   );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  useModalBack(onClose, !saving && fields.some((f) => values[f.id] !== f.initial));
 
   async function submit() {
     for (const f of fields) {

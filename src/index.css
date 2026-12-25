@@ -1,4 +1,9 @@
 @import 'tailwindcss';
+@import '@fontsource/tajawal/arabic-400.css';
+@import '@fontsource/tajawal/arabic-500.css';
+@import '@fontsource/tajawal/arabic-700.css';
+@import '@fontsource/tajawal/arabic-800.css';
+@import '@fontsource/tajawal/arabic-900.css';
 
 @theme {
   --font-sans: 'Tajawal', 'Segoe UI', Tahoma, Arial, sans-serif;

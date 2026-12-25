@@ -1,3 +1,4 @@
+import { useModalBack } from '../../hooks/useAndroidBack';
 import { useToast } from '../../ui/ToastProvider';
 
 interface Props {
@@ -31,6 +32,7 @@ export function WhatsAppModal({
   onSaveAndSend,
 }: Props) {
   const { showToast } = useToast();
+  useModalBack(onBack);
 
   async function handleCopy() {
     try {

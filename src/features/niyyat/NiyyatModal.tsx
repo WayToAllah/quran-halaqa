@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks';
+import { useModalBack } from '../../hooks/useAndroidBack';
+import { useRef, useState } from 'preact/hooks';
 import { cleanNiyyat, DEFAULT_NIYYAH } from '../../domain/niyyat';
 import { useToast } from '../../ui/ToastProvider';
 
@@ -21,6 +22,8 @@ export function NiyyatModal({ niyyat, onSave, onClose }: Props) {
   // Always keep at least one (empty) row so there's a field to type into.
   const [rows, setRows] = useState<string[]>(niyyat.length ? [...niyyat] : ['']);
   const [saving, setSaving] = useState(false);
+  const initialRows = useRef(rows);
+  useModalBack(onClose, !saving && rows !== initialRows.current);
 
   function setRow(i: number, val: string) {
     setRows((r) => r.map((x, idx) => (idx === i ? val : x)));

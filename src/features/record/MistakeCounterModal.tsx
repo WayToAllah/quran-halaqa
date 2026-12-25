@@ -1,3 +1,4 @@
+import { useModalBack } from '../../hooks/useAndroidBack';
 import { useState } from 'preact/hooks';
 import {
   liveMistakeScore,
@@ -25,6 +26,7 @@ interface Props {
 
 export function MistakeCounterModal({ label, suraInfo, initialHistory, onSave, onClose }: Props) {
   const [history, setHistory] = useState<MistakeKind[]>([...initialHistory]);
+  useModalBack(onClose, history.join() !== initialHistory.join());
 
   const full = history.filter((k) => k === 'full').length;
   const tajweed = history.filter((k) => k === 'tajweed').length;

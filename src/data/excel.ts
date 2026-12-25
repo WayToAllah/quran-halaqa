@@ -16,11 +16,17 @@ export async function downloadXlsx(sheet: ExportSheet, fileName: string): Promis
   const body = sheet.rows.map((row) =>
     row.map((v) => (v === null || v === '' ? null : { value: v })),
   );
-  await writeXlsxFile([head, ...body], {
+  const workbook = writeXlsxFile([head, ...body], {
     // Excel rejects these characters in a sheet name and caps it at 31.
     sheet: sheet.title.replace(/[[\]:*?/\\]/g, '-').slice(0, 31),
     rightToLeft: true,
     stickyRowsCount: 1,
     columns: sheet.widths.map((width) => ({ width })),
-  }).toFile(fileName);
+  });
+  if (import.meta.env.MODE === 'android') {
+    const { shareReport } = await import('./androidShare');
+    await shareReport(await workbook.toBlob(), fileName, sheet.title);
+  } else {
+    await workbook.toFile(fileName);
+  }
 }

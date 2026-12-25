@@ -1,3 +1,4 @@
+import { useModalBack } from '../../hooks/useAndroidBack';
 import { useState } from 'preact/hooks';
 import { createMosque } from '../../data/mosqueSetup.repo';
 import { DEFAULT_HALAQA_NAME, validateMosqueSetup } from '../../domain/mosqueSetup';
@@ -16,6 +17,7 @@ export function CreateMosqueModal({ ownerUid, onClose, onCreated }: Props) {
   const [halaqaNames, setHalaqaNames] = useState<string[]>(['']);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  useModalBack(onClose, !saving && (!!mosqueName || halaqaNames.some(Boolean)));
 
   function setHalaqa(i: number, value: string) {
     setHalaqaNames((rows) => rows.map((r, j) => (j === i ? value : r)));

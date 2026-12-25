@@ -1,3 +1,4 @@
+import { useModalBack } from '../../hooks/useAndroidBack';
 import { useEffect, useState } from 'preact/hooks';
 import { genId, genParentToken } from '../../domain/ids';
 import { normAr, stripWhitespace, toWesternDigits } from '../../domain/text';
@@ -53,6 +54,7 @@ export function StudentModal({ student, allStudents, onClose }: Props) {
   const [phoneError, setPhoneError] = useState('');
   const [ageError, setAgeError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  useModalBack(requestClose);
 
   // Anything typed but not yet written. Closing is only worth interrupting
   // when there is something to lose — opening a profile and closing it again

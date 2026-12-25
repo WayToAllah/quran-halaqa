@@ -1,3 +1,4 @@
+import { useModalBack } from '../hooks/useAndroidBack';
 interface Props {
   title: string;
   message: string;
@@ -28,6 +29,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: Props) {
+  useModalBack(onCancel);
   return (
     <div
       class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-4"

@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks';
+import { useModalBack } from '../../hooks/useAndroidBack';
+import { useRef, useState } from 'preact/hooks';
 import {
   makeSeason,
   sortSeasons,
@@ -42,6 +43,8 @@ export function SeasonsModal({ seasons, recordDates, today, onSave, onClose }: P
     seasons.length ? sortSeasons(seasons) : suggestInitialSeasons(recordDates, today),
   );
   const [saving, setSaving] = useState(false);
+  const initialRows = useRef(rows);
+  useModalBack(onClose, !saving && rows !== initialRows.current);
   const error = validateSeasons(rows);
 
   function setRow(i: number, patch: Partial<Season>) {

@@ -102,6 +102,28 @@ async function saveAndConfirm(via: 'send' | 'saveOnly' = 'saveOnly') {
   await userEvent.click(await screen.findByRole('button', { name }));
 }
 
+it('opens the public parent link in WhatsApp after saving on Android', async () => {
+  vi.stubEnv('MODE', 'android');
+  const navigate = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+  try {
+    studentsForHook = [{ ...students[0], phonePrimary: '01012345678', parentToken: 'TOKEN123' }];
+    renderScreen();
+    await selectStudent('زيد احمد');
+    await userEvent.type(screen.getByPlaceholderText('أي ملاحظة عن أداء الطالب اليوم…'), 'متابعة');
+    await saveAndConfirm('send');
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    expect(saveRecordMock).toHaveBeenCalledBefore(navigate);
+    const target = new URL(String(navigate.mock.calls[0][0]));
+    expect(target.origin + target.pathname).toBe('https://wa.me/201012345678');
+    expect(target.searchParams.get('text')).toContain(
+      'https://waytoallah.github.io/quran-halaqa/v2/child.html?t=TOKEN123',
+    );
+  } finally {
+    navigate.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});
+
 describe('RecordScreen — student picker', () => {
   it('defaults the date to today', () => {
     renderScreen();

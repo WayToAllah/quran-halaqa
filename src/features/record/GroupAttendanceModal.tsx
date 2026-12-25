@@ -1,3 +1,4 @@
+import { useModalBack } from '../../hooks/useAndroidBack';
 import { useState } from 'preact/hooks';
 import { getStudentName } from '../../domain/students';
 import type { Student, SessionRecord } from '../../types';
@@ -35,6 +36,7 @@ export function GroupAttendanceModal({
   onClose,
 }: Props) {
   const [saving, setSaving] = useState(false);
+  useModalBack(onClose);
 
   async function handleSave() {
     setSaving(true);

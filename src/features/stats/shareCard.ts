@@ -52,6 +52,14 @@ export type ShareResult = 'shared' | 'cancelled' | 'unsupported' | 'failed';
  * recent, and awaiting the canvas rasterization first burns that window.
  */
 export async function sharePng(blob: Blob, filename: string, title: string): Promise<ShareResult> {
+  if (import.meta.env.MODE === 'android') {
+    try {
+      const { shareReport } = await import('../../data/androidShare');
+      return await shareReport(blob, filename, title);
+    } catch {
+      return 'failed';
+    }
+  }
   const file = new File([blob], filename, { type: 'image/png' });
   const nav = navigator as Navigator & {
     canShare?: (data: unknown) => boolean;

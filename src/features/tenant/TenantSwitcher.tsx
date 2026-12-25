@@ -1,3 +1,4 @@
+import { useModalBack } from '../../hooks/useAndroidBack';
 import { createPortal } from 'preact/compat';
 import { useState } from 'preact/hooks';
 import { CreateMosqueModal } from './CreateMosqueModal';
@@ -24,6 +25,7 @@ export function TenantSwitcher({ uid }: { uid: string | null }) {
   const { hasDraft } = useDraftGuard();
   const { options, loading, reload } = useMemberships(uid, tenant);
   const [open, setOpen] = useState(false);
+  useModalBack(open ? () => setOpen(false) : undefined);
   const [pending, setPending] = useState<TenantOption | null>(null);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<TenantOption | null>(null);

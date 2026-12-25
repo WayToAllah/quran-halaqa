@@ -980,7 +980,11 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
       setPendingSave(null);
       resetForm();
       if (send && phone) {
-        window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, '_blank');
+        const url = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+        // Capacitor hands external navigations to Android. A popup after an
+        // asynchronous save can be suppressed by the WebView.
+        if (import.meta.env.MODE === 'android') window.location.assign(url);
+        else window.open(url, '_blank');
       }
     } catch (err) {
       console.error('saveRecord failed:', err);
