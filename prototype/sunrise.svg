@@ -1,0 +1,240 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540" width="800" height="540" fill="none" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <defs>
+    <linearGradient id="daybreak" x2="0" y2="1">
+      <stop stop-color="#fff8e8"/>
+      <stop offset=".38" stop-color="#ffeacc"/>
+      <stop offset=".8" stop-color="#ffc69b"/>
+      <stop offset="1" stop-color="#ffd9a2"/>
+    </linearGradient>
+    <radialGradient id="dawn">
+      <stop stop-color="#fffef0"/>
+      <stop offset=".37" stop-color="#ffedb1"/>
+      <stop offset="1" stop-color="#ffdc91" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="distance" x2="0" y2="1">
+      <stop stop-color="#a9bca9"/>
+      <stop offset="1" stop-color="#ffcf99"/>
+    </linearGradient>
+    <linearGradient id="ridge" x2=".2" y2="1">
+      <stop stop-color="#538f8e"/>
+      <stop offset="1" stop-color="#f9daac"/>
+    </linearGradient>
+    <linearGradient id="hills" x2=".15" y2="1">
+      <stop stop-color="#337576"/>
+      <stop offset="1" stop-color="#9ab89c"/>
+    </linearGradient>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#f4e4b6"/>
+      <stop offset=".32" stop-color="#a4c5ad"/>
+      <stop offset=".68" stop-color="#589e94"/>
+      <stop offset="1" stop-color="#1d6768"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#fffbd9"/>
+      <stop offset=".45" stop-color="#ffd997"/>
+      <stop offset="1" stop-color="#ffd284" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="stone" x2="1" y2=".05">
+      <stop stop-color="#f4d69c"/>
+      <stop offset=".12" stop-color="#95af90"/>
+      <stop offset=".4" stop-color="#3d8580"/>
+      <stop offset="1" stop-color="#144f54"/>
+    </linearGradient>
+    <linearGradient id="dome" x1=".02" y1=".36" x2=".91" y2=".62">
+      <stop stop-color="#e2ba75"/>
+      <stop offset=".08" stop-color="#91b999"/>
+      <stop offset=".29" stop-color="#389c90"/>
+      <stop offset=".62" stop-color="#1a776f"/>
+      <stop offset="1" stop-color="#09444b"/>
+    </linearGradient>
+    <linearGradient id="wall" x1=".45" y1="0" x2=".5" y2="1">
+      <stop stop-color="#125356"/>
+      <stop offset=".18" stop-color="#347e73"/>
+      <stop offset="1" stop-color="#124c4c"/>
+    </linearGradient>
+    <linearGradient id="gate" x2="1" y2="0">
+      <stop stop-color="#15726b"/>
+      <stop offset=".54" stop-color="#0d5556"/>
+      <stop offset="1" stop-color="#0b4648"/>
+    </linearGradient>
+    <linearGradient id="gold" x2="0" y2="1">
+      <stop stop-color="#ffd97a"/>
+      <stop offset="1" stop-color="#fff5cb"/>
+    </linearGradient>
+    <linearGradient id="needle" x2=".7" y2="1">
+      <stop stop-color="#448775"/>
+      <stop offset=".6" stop-color="#135654"/>
+      <stop offset="1" stop-color="#083f43"/>
+    </linearGradient>
+    <linearGradient id="leaf" x2=".62" y2=".7">
+      <stop stop-color="#619477"/>
+      <stop offset=".54" stop-color="#20635d"/>
+      <stop offset="1" stop-color="#0f4a48"/>
+    </linearGradient>
+    <linearGradient id="mirror" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity=".82"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="ripples">
+      <path fill="url(#mirror)" d="M0 403h800v132H0z"/>
+      <path stroke="#000" stroke-width="2" d="M135 409h121m22 0h93m55 0h286M218 415h268m3 0h172M154 423h175m11 0h104m44 0h132M231 431h205m15 0h226M237 443h164m24 0h107M162 458h242m9 0h246M220 467h191m12 0h140M255 483h255"/>
+    </mask>
+    <path id="swift" d="M-15 -2Q-5 -3 0 2Q6 -6 16 -7Q6 -4 1 6L-1 6Q-5 0 -15 -2Z"/>
+    <g id="cypress">
+      <path fill="url(#needle)" d="M0 0C-1 -13 -13 -12 -10 -37Q-11 -48 -6 -62Q-6 -76 0 -98C1 -80 7 -77 6 -64Q13 -46 10 -25C11 -10 1 -8 1 0Z"/>
+      <path fill="#d9c37d" opacity=".4" d="M0 -98C-1 -80 -5 -74 -4 -61Q-9 -46 -9 -29Q-10 -48 -6 -63Q-6 -77 0 -98"/>
+    </g>
+    <path id="tree" fill="url(#leaf)" d="M-18 0Q-29 -5 -26 -14Q-34 -28 -20 -34Q-19 -47 -8 -45Q-1 -57 9 -48Q17 -49 17 -38Q29 -36 25 -23Q37 -11 21 0Z"/>
+    <g id="spire">
+      <path d="M0 -4V-31" stroke="#a87736" stroke-width="2"/>
+      <path d="M0 1L-4 -6L0 -13L4 -6Z" fill="#d49a36"/>
+      <circle cy="-17" r="3" fill="#ba8037"/>
+      <path d="M-2 -46A9 9 0 1 0 11 -35A7.8 7.8 0 0 1 -2 -46" fill="#af7931"/>
+    </g>
+    <path id="arch" d="M-7 0V-18Q-7 -24 0 -28Q7 -24 7 -18V0Z"/>
+    <g id="window">
+      <use xlink:href="#arch" fill="#0a4246" stroke="#77a78d" stroke-width="1.2"/>
+      <use xlink:href="#arch" fill="url(#gold)" transform="scale(.47 .76)"/>
+    </g>
+    <g id="minaret">
+      <path fill="url(#stone)" d="M-12 0H12L8 -165H-8Z"/>
+      <path d="M-3 -145V0M5 -145V0" stroke="#063f42" stroke-width="2.5" opacity=".55"/>
+      <path fill="#235c58" d="M-9 -106L-17 -121H17L9 -106ZM-7 -154L-13 -165H13L7 -154Z"/>
+      <path fill="url(#stone)" d="M-17 -127H17V-120H-17ZM-13 -169H13V-164H-13ZM-6 -170V-189H6V-170Z"/>
+      <path d="M-19 -127H19M-14 -170H14M-8 -189H8" stroke="#104e50" stroke-width="2.4"/>
+      <path d="M-17 -120H17M-13 -164H13M-9 -103H9M-8 -152H8" stroke="#dfb967" stroke-width="1.7"/>
+      <use xlink:href="#arch" fill="#ffe0a1" transform="translate(-2 -130) scale(.39 .58)"/>
+      <use xlink:href="#arch" fill="#1f5554" transform="translate(0 -171) scale(.3 .48)"/>
+      <path fill="url(#dome)" d="M-9 -190Q-8 -198 0 -224Q7 -200 9 -190Z"/>
+      <use xlink:href="#spire" transform="translate(0 -223) scale(.6)"/>
+    </g>
+    <g id="cupola">
+      <path fill="url(#dome)" d="M-76 0C-86 -46 -42 -81 0 -96C42 -81 86 -46 76 0Z"/>
+      <path stroke="#ecdfa4" stroke-opacity=".29" stroke-width="1.8" d="M-67 0Q-77 -55 0 -96Q77 -55 67 0M-46 0Q-54 -52 0 -96Q54 -52 46 0M-17 0Q-22 -54 0 -96Q22 -54 17 0"/>
+      <path fill="#053c46" opacity=".27" d="M-75 -5Q7 -7 76 -14V0H-75Z"/>
+      <path fill="#e1b458" d="M-15 -90L0 -98L15 -90L7 -91L0 -88L-7 -91Z"/>
+      <use xlink:href="#spire" transform="translate(0 -96)"/>
+      <path d="M-79 -3H79" stroke="#dfb76e" stroke-width="3"/>
+      <path d="M-83 0H83L77 6H-77Z" fill="#0b494d"/>
+    </g>
+    <g id="wing">
+      <use xlink:href="#cupola" transform="translate(0 -57) scale(.52)"/>
+      <path fill="url(#wall)" d="M-40 0V-55H40V0Z"/>
+      <path fill="#b4b989" d="M-42 -51H40V-49H-42Z"/>
+      <path fill="#103f43" d="M-45 -46H45V-43H-45Z"/>
+      <g transform="translate(-23 -4) scale(1.18)">
+        <use xlink:href="#window"/>
+        <use xlink:href="#window" x="20"/>
+        <use xlink:href="#window" x="40"/>
+      </g>
+    </g>
+    <g id="mosque">
+      <use xlink:href="#minaret" transform="translate(300 373) scale(.87)"/>
+      <use xlink:href="#minaret" transform="translate(541 374) scale(1.03)"/>
+      <use xlink:href="#wing" transform="translate(234 386) scale(.69)"/>
+      <use xlink:href="#wing" transform="translate(582 386) scale(.66)"/>
+      <use xlink:href="#wing" transform="translate(303 385)"/>
+      <use xlink:href="#wing" transform="translate(520 385)"/>
+      <g transform="translate(412 273)">
+        <path fill="url(#stone)" d="M-77 0H77V59H-77Z"/>
+        <use xlink:href="#cupola"/>
+        <g transform="translate(0 30) scale(.7)">
+          <use xlink:href="#window" x="-90"/>
+          <use xlink:href="#window" x="90"/>
+        </g>
+        <path d="M-40 15H40" stroke="#ddcd8d" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 5"/>
+        <path fill="url(#wall)" d="M-85 36H85V114H-85Z"/>
+        <path fill="#c7b775" d="M-85 37H85V39H-85Z"/>
+        <path fill="#093f44" d="M-89 42H89V46H-89Z"/>
+        <path stroke="#7da389" stroke-width="2" d="M-81 50V104M81 50V104"/>
+        <use xlink:href="#window" transform="translate(-63 97) scale(1.53)"/>
+        <use xlink:href="#window" transform="translate(63 97) scale(1.53)"/>
+        <path fill="url(#gate)" d="M-44 114V23H44V114Z"/>
+        <path fill="#093e42" d="M-48 21H48L44 27H-44Z"/>
+        <path d="M-47 21H47M-39 114V31H39V114" stroke="#ceb46e" stroke-width="2"/>
+        <path fill="#05383c" stroke="#6b9c80" stroke-width="2" d="M-32 114V80Q-32 57 0 37Q32 57 32 80V114Z"/>
+        <path fill="url(#gold)" d="M-19 114V82Q-19 69 0 56Q19 69 19 82V114Z"/>
+        <path d="M0 113V63M-19 84H19M-15 71L0 84L15 71" stroke="#b2864e" stroke-width="1.6"/>
+        <path d="M-29 106H29M-35 110H35M-42 114H42" stroke="#97ab88" stroke-width="2.5"/>
+      </g>
+    </g>
+    <g id="islet">
+      <use xlink:href="#cypress" transform="translate(248 393) scale(.94)"/>
+      <use xlink:href="#cypress" transform="translate(632 395) scale(1.12)"/>
+      <use xlink:href="#mosque"/>
+      <use xlink:href="#tree" transform="translate(227 392) scale(1.04)"/>
+      <use xlink:href="#tree" transform="translate(607 393) scale(.99)"/>
+      <use xlink:href="#cypress" transform="translate(263 395) scale(1.1)"/>
+      <use xlink:href="#cypress" transform="translate(279 392) scale(.75)"/>
+      <use xlink:href="#cypress" transform="translate(567 393) scale(1.34)"/>
+      <use xlink:href="#cypress" transform="translate(584 394) scale(.76)"/>
+      <use xlink:href="#tree" transform="translate(546 397) scale(.65)"/>
+      <use xlink:href="#tree" transform="translate(318 393) scale(.39)"/>
+      <use xlink:href="#tree" transform="translate(511 396) scale(.36)"/>
+      <path fill="#155351" d="M148 394L358 380L398 389H441L551 377L710 394V399H148"/>
+      <path fill="#0d4246" d="M106 402L222 389L370 389L400 393L487 386L571 382L701 398L740 403Z"/>
+      <path stroke="#c8b887" stroke-width="1.5" opacity=".65" d="M291 395H486M377 391H449M258 398H384M458 398H530"/>
+    </g>
+  </defs>
+  <!-- Peach sky, glowing solar disc and distant cloud banks -->
+  <path d="M0 0H800V402H0Z" fill="url(#daybreak)"/>
+  <circle cx="251" cy="253" r="245" fill="url(#dawn)"/>
+  <g fill="#fff8e5" opacity=".68">
+    <path d="M0 123Q28 107 60 134Q93 125 108 146Q129 140 150 157L241 166H0M64 184Q152 175 181 186L223 190Z"/>
+    <path d="M800 146Q775 144 754 165Q717 166 686 190Q639 179 601 203L470 212L800 210M800 228L729 229Q692 216 649 226L571 234L800 235Z"/>
+    <path d="M445 127L534 120Q569 99 597 113Q631 105 654 119L733 126Z" opacity=".74"/>
+  </g>
+  <circle cx="245" cy="257" r="69" fill="#fffef2"/>
+  <g stroke="#fff9e0">
+    <circle cx="245" cy="257" r="78" stroke-width="1.5"/>
+    <circle cx="245" cy="257" r="88" opacity=".72"/>
+  </g>
+  <g fill="#fff9db" opacity=".89">
+    <path d="M0 222L56 217Q83 198 123 220Q148 215 168 229L246 236H0Z"/>
+    <path d="M71 254L193 250L227 254ZM549 261L631 255L688 261Z"/>
+  </g>
+  <g fill="#416763">
+    <use xlink:href="#swift" transform="translate(165 166) rotate(-11) scale(.74)"/>
+    <use xlink:href="#swift" transform="translate(192 138) rotate(8)"/>
+    <use xlink:href="#swift" transform="translate(224 145) rotate(14) scale(.52)"/>
+    <use xlink:href="#swift" transform="translate(480 173) rotate(-4) scale(.68)"/>
+    <use xlink:href="#swift" transform="translate(505 159) rotate(7) scale(.47)"/>
+    <use xlink:href="#swift" transform="translate(639 245) rotate(3) scale(.64)"/>
+  </g>
+  <!-- High peaks seen through the morning haze -->
+  <path fill="#eeb488" opacity=".67" d="M0 275L44 240L93 267L129 253L146 266L161 269L208 297L236 282L275 289L300 276L325 293L423 302L538 262L570 268L633 239L696 281L731 254L782 244L800 224V387H0Z"/>
+  <path fill="url(#distance)" d="M0 227L27 247L44 253L75 272L110 285L142 277L195 307L221 313L274 303L292 313L393 330L532 290L557 295L601 274L630 269L672 251L688 259L741 220L756 224L800 189V393H0Z"/>
+  <path fill="url(#ridge)" d="M0 256L53 286L67 285L120 311L156 314L202 332L242 335L263 330L312 342L417 337L555 316L631 293L664 279L713 272L747 251L763 253L800 225V395H0Z"/>
+  <path fill="url(#hills)" d="M0 289L41 309L69 322L117 325L176 344L222 350L253 376H520L576 348L621 333L666 314L705 308L746 287L800 277V395H0Z"/>
+  <path fill="#ffdfaa" opacity=".52" d="M9 343L158 343L215 355L254 360L266 369L201 358ZM574 354L628 331L717 329L621 342Z"/>
+  <path fill="#45837b" d="M0 331L40 336L118 373L171 369L241 386L284 391H0ZM562 393L628 372L657 357L694 354L759 318L800 311V393Z"/>
+  <!-- Lake and reflected skyline -->
+  <path d="M0 390H800V540H0Z" fill="url(#water)"/>
+  <ellipse cx="237" cy="422" rx="149" ry="142" fill="url(#light)" opacity=".76"/>
+  <g mask="url(#ripples)">
+    <use xlink:href="#islet" transform="translate(0 612.56) scale(1 -.52)"/>
+  </g>
+  <path fill="#216260" d="M0 321L21 342L53 349L84 368L122 381L164 389L242 394L177 398H0ZM800 332L766 342L735 367L693 375L637 395L800 396Z"/>
+  <use xlink:href="#islet"/>
+  <g stroke="#fff6ce" stroke-linecap="round">
+    <path stroke-width="2.4" d="M56 399H190M160 404H278M227 408H281M155 414H238M246 415H315M198 422H274M225 427H283M210 435H243M220 442H274M231 452H258M212 461H242M190 471H254M231 486H266M395 407H427M407 412H433M400 419H421M408 427H421M402 443H416"/>
+    <path opacity=".63" stroke-width="1.6" d="M103 413H148M61 425H206M284 421H354M184 437H201M288 449H365M321 459H421M142 456H209M193 483H221M216 498H258M342 484H437M477 439H544M530 408H719M467 416H555M560 424H692M469 451H510M573 464H671M434 508H565M57 500H190"/>
+  </g>
+  <!-- Near shore -->
+  <g id="bank">
+    <path fill="#124f4c" d="M0 372L75 381L118 375L151 412L0 415Z"/>
+    <use xlink:href="#cypress" transform="translate(109 404) scale(1.12)"/>
+    <use xlink:href="#cypress" transform="translate(129 414) scale(.94)"/>
+    <use xlink:href="#tree" transform="translate(151 413) scale(.74)"/>
+    <use xlink:href="#tree" transform="translate(77 410) scale(1.52)"/>
+    <use xlink:href="#tree" transform="translate(19 409) scale(2.04)"/>
+    <path fill="#124f4c" d="M0 382L57 392L128 403L197 419L0 432Z"/>
+    <path fill="#155956" opacity=".46" d="M0 420H191L149 429L118 430L154 432L128 436L110 437L137 441L85 442L93 448L0 460Z"/>
+  </g>
+  <use xlink:href="#bank" transform="translate(800 -47) scale(-1.08 1.13)"/>
+  <path fill="#113f41" d="M0 413L48 423L106 446L0 451ZM800 414L757 418L704 440L800 441Z"/>
+  <path d="M0 456L64 454L108 460L0 461ZM660 451L726 445L800 446L800 449Z" fill="#155e5c"/>
+  <g stroke-linecap="round" opacity=".52" stroke="#ffedb6" stroke-width="1.3">
+    <path d="M315 412h42m22 3h42m21 1h51m-85 10h60m-117 0h41m-28 12h46m72 2h64M61 434h64m-53 12h40m495 -16h56m7 7h56"/>
+  </g>
+</svg>

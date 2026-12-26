@@ -6,7 +6,8 @@ import {
   persistentMultipleTabManager,
   connectFirestoreEmulator,
 } from 'firebase/firestore';
-import { getAuth, connectAuthEmulator } from 'firebase/auth';
+import { getAuth, connectAuthEmulator, initializeAuth, inMemoryPersistence } from 'firebase/auth';
+import { demo } from './firebaseDemo';
 
 // Same Firebase project as production (quran-app-abe52); this app talks to
 // Firestore instead of the Realtime Database once Phase 2's migration runs.
@@ -21,7 +22,7 @@ const firebaseConfig = {
   appId: '1:484959710944:web:454059b1f2136c0d73aa85',
 };
 
-export const app = initializeApp(firebaseConfig);
+export const app = initializeApp(demo?.project ?? firebaseConfig);
 /**
  * IndexedDB-backed cache when the browser can support one, otherwise the
  * default in-memory cache.
@@ -55,16 +56,24 @@ const canPersist = (() => {
   }
 })();
 
-export const db = canPersist
-  ? initializeFirestore(app, {
-      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
-    })
-  : getFirestore(app);
-export const auth = getAuth(app);
+// Emulator data is recreated for every run. Never replay an older demo's
+// queued writes or cached credentials against a fresh instance.
+export const db =
+  canPersist && !demo
+    ? initializeFirestore(app, {
+        localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+      })
+    : getFirestore(app);
+export const auth = demo ? initializeAuth(app, { persistence: inMemoryPersistence }) : getAuth(app);
 
 // Point at the local Emulator Suite during development/tests, never in a
 // real production build (checked via Vite's import.meta.env.DEV).
-if (import.meta.env.DEV && import.meta.env.VITE_USE_FIRESTORE_EMULATOR === 'true') {
+if (demo) {
+  connectFirestoreEmulator(db, '127.0.0.1', demo.firestorePort);
+  // LoginScreen displays a local Arabic warning instead of Firebase's fixed
+  // banner, which otherwise intercepts taps on the bottom navigation.
+  connectAuthEmulator(auth, demo.authURL, { disableWarnings: true });
+} else if (import.meta.env.DEV && import.meta.env.VITE_USE_FIRESTORE_EMULATOR === 'true') {
   connectFirestoreEmulator(db, 'localhost', 8080);
   connectAuthEmulator(auth, 'http://localhost:9099');
 }

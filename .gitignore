@@ -36,3 +36,6 @@ rtdb-export*.json
 dist-android/
 *.keystore
 *.jks
+
+# Local-only onboarding prototype and demo emulator outputs
+dist-prototype/

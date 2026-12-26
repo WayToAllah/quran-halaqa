@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useStudents } from '../../hooks/useStudents';
 import { usePreviousSession } from '../../hooks/usePreviousSession';
 import { saveRecord } from '../../data/records.repo';
+import { isFirebaseDemo } from '../../data/firebaseDemo';
 import { republishPublicStatsFor } from '../../data/publishStats';
 import { normAr } from '../../domain/text';
 import { getStudentName, findStudentRecordOnDate } from '../../domain/students';
@@ -246,6 +247,10 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
   const [mushafToken, setMushafToken] = useState('');
 
   function openMushaf(which: MushafTarget) {
+    if (isFirebaseDemo) {
+      showToast('المصحف الخارجي غير متاح في التجربة المحلية');
+      return;
+    }
     setMushafToken(`${which}-${Date.now()}`);
     setMushafFor(which);
   }
@@ -923,7 +928,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
       loh: lohMarkLinks,
       madi: madiMarkLinks,
     });
-    const phone = normalizeWhatsAppPhone(selectedStudent.phonePrimary);
+    const phone = isFirebaseDemo ? '' : normalizeWhatsAppPhone(selectedStudent.phonePrimary);
     setPendingSave({ rec, message, phone, isEditing, studentId: selectedStudent.id, prevUpdate });
   }
 

@@ -1,4 +1,5 @@
 import type { Tenant } from './domain/tenant';
+import { isFirebaseDemo } from './data/firebaseDemo';
 
 /**
  * The mosque/halaqa the app opens on when this device has never picked one.
@@ -30,4 +31,6 @@ export const DEFAULT_TENANT: Tenant = {
  * of truth so the WhatsApp message and the copy-link button can never drift
  * apart — append `?t=${parentToken}` to build a family's link.
  */
-export const CHILD_STATS_BASE_URL = 'https://waytoallah.github.io/quran-halaqa/v2/child.html';
+export const CHILD_STATS_BASE_URL = isFirebaseDemo
+  ? new URL(import.meta.env.BASE_URL + 'child.html', window.location.origin).href
+  : 'https://waytoallah.github.io/quran-halaqa/v2/child.html';

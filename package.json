@@ -19,7 +19,12 @@
     "migrate": "tsx scripts/migrate-rtdb-to-firestore.ts",
     "build:android": "tsc -b && vite build --mode android",
     "android:sync": "npm run build:android && cap sync android && node scripts/check-android.mjs",
-    "android:apk": "npm run android:sync && cd android && ./gradlew :app:assembleDebug"
+    "android:apk": "npm run android:sync && cd android && ./gradlew :app:assembleDebug",
+    "build:prototype": "tsc --noEmit -p prototype/tsconfig.json && node scripts/build-prototype.mjs",
+    "prototype:apk": "npm run build:prototype && cd android && ./gradlew -PofflinePrototype :prototype:assembleDebug",
+    "dev:firebase-demo": "firebase emulators:exec --only auth,firestore --project demo-halaqa-v4 --config firebase.demo.json \"node scripts/firebase-demo.mjs --serve\"",
+    "test:firebase-demo": "firebase emulators:exec --only auth,firestore --project demo-halaqa-v4 --config firebase.demo.json \"node scripts/firebase-demo.mjs\"",
+    "test:prototype": "node --import tsx prototype/model.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "8.7.2",

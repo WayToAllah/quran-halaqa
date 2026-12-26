@@ -1,4 +1,5 @@
 import type { MosqueMember } from '../types';
+import { isFirebaseDemo } from './firebaseDemo';
 
 /**
  * Remembers, on this device, that the server already confirmed this account's
@@ -24,6 +25,7 @@ export interface StorageLike {
 
 /** Storage access throws outright in some privacy modes, so every call is guarded. */
 function defaultStorage(): StorageLike | null {
+  if (isFirebaseDemo) return null;
   try {
     return typeof localStorage === 'undefined' ? null : localStorage;
   } catch {

@@ -1,5 +1,6 @@
 import { parseTenant, serializeTenant, type Tenant } from '../domain/tenant';
 import type { StorageLike } from './membershipCache';
+import { isFirebaseDemo } from './firebaseDemo';
 
 /**
  * Remembers which mosque/halaqa this device was last pointed at, so a teacher
@@ -18,6 +19,7 @@ export const TENANT_STORAGE_KEY = 'halaqa:tenant';
 
 /** Storage access throws outright in some privacy modes, so every call is guarded. */
 function defaultStorage(): StorageLike | null {
+  if (isFirebaseDemo) return null;
   try {
     return typeof localStorage === 'undefined' ? null : localStorage;
   } catch {

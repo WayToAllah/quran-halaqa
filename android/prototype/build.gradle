@@ -1,0 +1,41 @@
+apply plugin: 'com.android.application'
+
+// Stage only the single offline document and the existing launcher artwork.
+def page = rootProject.file('../dist-prototype/index.html')
+def staged = layout.buildDirectory.dir('generated/prototype')
+def stagePrototype = tasks.register('stagePrototype', Sync) {
+    inputs.file(page)
+    from(page) { into 'assets' }
+    from(rootProject.file('app/src/main/res')) {
+        include 'drawable/halaqa.png', 'mipmap-*/ic_launcher.*', 'values/colors.xml'
+        into 'res'
+    }
+    into staged
+}
+
+android {
+    namespace = 'io.github.waytoallah.quranhalaqa.prototype'
+    compileSdk = rootProject.ext.compileSdkVersion
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    defaultConfig {
+        applicationId 'io.github.waytoallah.quranhalaqa.prototype'
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName '4.0.0-prototype.1'
+    }
+    buildTypes {
+        debug { debuggable false }
+    }
+    sourceSets {
+        main {
+            res.srcDir(staged.map { it.dir('res') })
+            assets.srcDir(staged.map { it.dir('assets') })
+        }
+    }
+}
+
+preBuild.dependsOn stagePrototype

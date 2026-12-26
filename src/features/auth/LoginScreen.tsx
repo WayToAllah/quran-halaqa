@@ -1,5 +1,6 @@
 import { useTenantControls } from '../tenant/TenantContext';
 import { DEFAULT_TENANT } from '../../config';
+import { isFirebaseDemo } from '../../data/firebaseDemo';
 import { sameTenant } from '../../domain/tenant';
 import { useState } from 'preact/hooks';
 import type { AuthState } from './useAuth';
@@ -77,6 +78,13 @@ export function LoginScreen({ auth }: Props) {
         />
         <h1 class="text-xl font-extrabold text-ink-dark">متابعة حفظ القرآن</h1>
         <p class="text-sm text-[#645C51]">{statusText}</p>
+        {isFirebaseDemo && (
+          <div class="rounded-xl bg-parchment px-3 py-2 text-sm text-forest">
+            تجربة محلية ببيانات وهمية. استخدم حساب التجربة فقط.
+            <div dir="ltr">owner@halaqa.example.test</div>
+            <div dir="ltr">HalaqaDemo4!</div>
+          </div>
+        )}
 
         {auth.status === 'unreachable' && (
           <div class="space-y-2">

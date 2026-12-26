@@ -1,4 +1,5 @@
 import type { PublicStats } from '../types';
+import { demo } from './firebaseDemo';
 
 /**
  * Reads the one public, unauthenticated document (`publicStats/{token}`,
@@ -62,11 +63,11 @@ export async function fetchPublicStatsRest(
   opts: FetchOpts = {},
 ): Promise<PublicStats | null> {
   const doFetch = opts.fetchImpl ?? fetch;
-  const projectId = opts.projectId ?? PROJECT_ID;
-  const apiKey = opts.apiKey ?? API_KEY;
-  const url =
-    `https://firestore.googleapis.com/v1/projects/${projectId}` +
-    `/databases/(default)/documents/publicStats/${encodeURIComponent(token)}?key=${apiKey}`;
+  const base = demo
+    ? `http://127.0.0.1:${demo.firestorePort}/v1/projects/${demo.project.projectId}`
+    : `https://firestore.googleapis.com/v1/projects/${opts.projectId ?? PROJECT_ID}`;
+  const key = demo ? '' : `?key=${opts.apiKey ?? API_KEY}`;
+  const url = `${base}/databases/(default)/documents/publicStats/${encodeURIComponent(token)}${key}`;
 
   const res = await doFetch(url);
   if (res.status === 404) return null;

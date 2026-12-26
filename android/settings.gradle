@@ -1,3 +1,9 @@
+// The offline design prototype has no Capacitor modules or live app assets.
+if (providers.gradleProperty('offlinePrototype').isPresent()) {
+    include ':prototype'
+    return
+}
+
 include ':app'
 include ':capacitor-cordova-android-plugins'
 project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')
