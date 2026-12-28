@@ -10,7 +10,7 @@ export default defineConfig({
     preact(),
     tailwindcss(),
     // Installable PWA for the admin app. Everything is scoped to
-    // /quran-halaqa/v2/ so the service worker, manifest, and cache never touch
+    // /quran-halaqa/v3/ so the service worker, manifest, and cache never touch
     // the production app at the site root — the two stay fully isolated.
     VitePWA({
       registerType: 'autoUpdate', // new deploys activate immediately, no prompt
@@ -26,11 +26,11 @@ export default defineConfig({
         lang: 'ar',
         dir: 'rtl',
         // Scope/start_url are resolved relative to `base`, so they land under
-        // /quran-halaqa/v2/ — the app opens to the admin index, not the site root.
-        // An explicit `id` pins v2's app identity to its own path so browsers
+        // /quran-halaqa/v3/ — the app opens to the admin index, not the site root.
+        // An explicit `id` pins v3's app identity to its own path so browsers
         // never confuse it with the production PWA at the root (whose id is
         // /quran-halaqa/) — the two install as two separate apps.
-        id: '/quran-halaqa/v2/',
+        id: '/quran-halaqa/v3/',
         scope: '/quran-halaqa/v3/',
         start_url: '/quran-halaqa/v3/',
         display: 'standalone',
@@ -61,7 +61,7 @@ export default defineConfig({
         // SPA-style navigation fallback to the admin index, but ONLY within the
         // v3 scope — never intercept the production root, and never the v2
         // build that is still deployed alongside it.
-        navigateFallback: '/quran-halaqa/v2/index.html',
+        navigateFallback: '/quran-halaqa/v3/index.html',
         navigateFallbackDenylist: [/\/child\.html(\?.*)?$/],
         runtimeCaching: [
           {
@@ -77,7 +77,7 @@ export default defineConfig({
       devOptions: { enabled: false },
     }),
   ],
-  // GitHub Pages serves this from /quran-halaqa/v2/ — a subfolder alongside
+  // GitHub Pages serves this from /quran-halaqa/v3/ — a subfolder alongside
   // the existing production root, added additively without touching any
   // existing file (see the /v2/ deployment step in Phase 4).
   base: '/quran-halaqa/v3/',

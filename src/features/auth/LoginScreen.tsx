@@ -1,3 +1,5 @@
+import { CreateMosqueModal } from '../tenant/CreateMosqueModal';
+import { useMemberships } from '../../hooks/useMemberships';
 import { useTenantControls } from '../tenant/TenantContext';
 import { DEFAULT_TENANT } from '../../config';
 import { sameTenant } from '../../domain/tenant';
@@ -9,8 +11,42 @@ interface Props {
   auth: AuthState;
 }
 
+function MosqueChoices({ uid }: { uid: string }) {
+  const { tenant, setTenant } = useTenantControls();
+  const { options, loading } = useMemberships(uid, tenant);
+  const [creating, setCreating] = useState(false);
+  return (
+    <>
+      {loading && <p>جاري البحث عن حلقاتك…</p>}
+      {options.map((o) => (
+        <button
+          key={o.mosqueId + '/' + o.halaqaId}
+          class="w-full rounded-xl border border-forest p-2 text-forest"
+          onClick={() => setTenant({ mosqueId: o.mosqueId, halaqaId: o.halaqaId })}
+        >
+          {o.mosqueName} · {o.halaqaName}
+        </button>
+      ))}
+      <button
+        class="w-full bg-forest text-parchment rounded-xl py-3 font-bold"
+        onClick={() => setCreating(true)}
+      >
+        إنشاء مسجد جديد
+      </button>
+      {creating && (
+        <CreateMosqueModal
+          ownerUid={uid}
+          onClose={() => setCreating(false)}
+          onCreated={setTenant}
+        />
+      )}
+    </>
+  );
+}
+
 export function LoginScreen({ auth }: Props) {
   const { tenant, resetTenant } = useTenantControls();
+  const [register, setRegister] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -23,12 +59,14 @@ export function LoginScreen({ auth }: Props) {
       : auth.status === 'checking-membership'
         ? 'جاري التحقق من الصلاحية…'
         : auth.status === 'denied'
-          ? 'هذا الحساب غير مسجَّل كمشرف على هذه الحلقة.'
+          ? 'اختار حلقتك أو أنشئ مسجدك عشان تبدأ.'
           : auth.status === 'unreachable'
             ? // Deliberately NOT phrased as a rejection: we never got an answer.
               // Saying "غير مصرّح" here is what locked the teacher out before.
               'مقدرناش نتأكد من صلاحيتك — الاتصال مش شغال. الجلسة لسه مفتوحة.'
-            : 'سجّل الدخول لمتابعة الحلقة';
+            : register
+              ? 'أنشئ حسابك، وبعدها أضف مسجدك وحلقتك.'
+              : 'سجّل الدخول لمتابعة الحلقة';
 
   async function handleSubmit(e: Event) {
     e.preventDefault();
@@ -36,7 +74,8 @@ export function LoginScreen({ auth }: Props) {
     if (!email || !password) return;
     setSubmitting(true);
     try {
-      await auth.signIn(email, password);
+      if (register) await auth.signUp(email, password);
+      else await auth.signIn(email.trim(), password);
     } catch (err) {
       console.error('login failed:', err);
       setError(loginErrorMessage(err));
@@ -59,7 +98,7 @@ export function LoginScreen({ auth }: Props) {
     }
   }
 
-  const showForm = auth.status === 'signed-out' || auth.status === 'denied';
+  const showForm = auth.status === 'signed-out';
 
   return (
     <div
@@ -67,7 +106,7 @@ export function LoginScreen({ auth }: Props) {
       style={{ background: 'linear-gradient(165deg, #0F3D2E, #0A2E22)' }}
       dir="rtl"
     >
-      <div class="w-full max-w-sm bg-white rounded-2xl shadow-xl p-8 text-center space-y-4">
+      <div class="w-full max-w-sm max-h-full overflow-y-auto bg-white rounded-2xl shadow-xl p-8 text-center space-y-4">
         <div class="text-4xl">📖</div>
         <h1 class="text-xl font-extrabold text-ink-dark">متابعة حفظ القرآن</h1>
         <p class="text-sm text-taupe">{statusText}</p>
@@ -88,6 +127,9 @@ export function LoginScreen({ auth }: Props) {
 
         {auth.status === 'denied' && (
           <div class="flex flex-col items-center gap-2">
+            {auth.user && !auth.user.isAnonymous && (
+              <MosqueChoices key={auth.user.uid} uid={auth.user.uid} />
+            )}
             {/* The device remembers the last mosque it was on. If the account
                 has no membership there, signing in again just walks back into
                 the same denial — so offer the way back explicitly rather than
@@ -126,7 +168,8 @@ export function LoginScreen({ auth }: Props) {
                 class="w-full border border-hairline rounded-xl px-3.5 py-2.5 text-sm text-left text-ink-dark focus:outline-none focus:ring-2 focus:ring-forest"
                 value={password}
                 onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
-                autocomplete="current-password"
+                minLength={register ? 6 : undefined}
+                autocomplete={register ? 'new-password' : 'current-password'}
               />
             </div>
 
@@ -140,15 +183,34 @@ export function LoginScreen({ auth }: Props) {
               disabled={submitting}
               class="w-full bg-forest text-parchment rounded-xl py-3 text-sm font-bold disabled:opacity-60"
             >
-              {submitting ? 'جاري الدخول…' : 'دخول'}
+              {submitting ? 'لحظة…' : register ? 'إنشاء الحساب' : 'دخول'}
             </button>
             <button
               type="button"
-              class="text-xs text-taupe underline block mx-auto"
-              onClick={handleReset}
+              disabled={submitting}
+              class="text-sm text-forest font-bold block mx-auto"
+              onClick={() => {
+                setRegister(!register);
+                setError('');
+                setPassword('');
+                setResetSent(false);
+              }}
             >
-              نسيت كلمة السر؟
+              {register ? 'عندي حساب بالفعل' : 'إنشاء حساب جديد'}
             </button>
+            {register ? (
+              <p class="text-xs text-taupe">
+                كلمة السر ٦ أحرف على الأقل. بريدك ظاهر لإدارة التطبيق.
+              </p>
+            ) : (
+              <button
+                type="button"
+                class="text-xs text-taupe underline block mx-auto"
+                onClick={handleReset}
+              >
+                نسيت كلمة السر؟
+              </button>
+            )}
           </form>
         )}
       </div>

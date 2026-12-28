@@ -30,6 +30,10 @@ export function loginErrorMessage(err: unknown): string {
       return 'مفيش اتصال بالإنترنت. أول تسجيل دخول على الجهاز لازم يكون فيه نت.';
     case 'auth/too-many-requests':
       return 'محاولات كتير ورا بعض. استنى شوية وحاول تاني.';
+    case 'auth/email-already-in-use':
+      return 'البريد ده مسجّل بالفعل. جرّب الدخول أو استعادة كلمة السر.';
+    case 'auth/weak-password':
+      return 'اختار كلمة سر أقوى من ٦ أحرف على الأقل.';
     case 'auth/invalid-email':
       return 'صيغة البريد الإلكتروني مش صحيحة.';
     case 'auth/user-disabled':

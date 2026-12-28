@@ -74,3 +74,55 @@ describe('LoginScreen — escaping a remembered mosque', () => {
     expect(screen.getByRole('button', { name: /حساب آخر/ })).toBeInTheDocument();
   });
 });
+
+vi.mock('../../hooks/useMemberships', () => ({
+  useMemberships: () => ({
+    options: [{ mosqueId: 'myplace', halaqaId: 'first', mosqueName: 'النور', halaqaName: 'الفجر' }],
+    loading: false,
+  }),
+}));
+vi.mock('../../data/mosqueSetup.repo', () => ({
+  createMosque: vi.fn(async () => ({ mosqueId: 'created', halaqaId: 'first' })),
+}));
+
+it('registers with email without signing in to an existing account', async () => {
+  const user = userEvent.setup();
+  const auth = { ...deniedAuth(), status: 'signed-out' as const, signUp: vi.fn() };
+  const { container } = render(
+    <TenantProvider>
+      <LoginScreen auth={auth} />
+    </TenantProvider>,
+  );
+  await user.click(screen.getByText('إنشاء حساب جديد'));
+  await user.type(container.querySelector('input[type=email]')!, 'test@example.org');
+  await user.type(container.querySelector('input[type=password]')!, 'example123');
+  await user.click(screen.getByText('إنشاء الحساب'));
+  expect(auth.signUp).toHaveBeenCalledWith('test@example.org', 'example123');
+  expect(auth.signIn).not.toHaveBeenCalled();
+});
+
+function accountWithoutCurrentMembership() {
+  const auth = {
+    ...deniedAuth(),
+    user: { uid: 'teacher', isAnonymous: false } as AuthState['user'],
+  };
+  render(
+    <TenantProvider>
+      <LoginScreen auth={auth} />
+      <Probe />
+    </TenantProvider>,
+  );
+}
+it('opens an existing membership on another device', async () => {
+  accountWithoutCurrentMembership();
+  await userEvent.setup().click(screen.getByText(/النور/));
+  expect(screen.getByTestId('now')).toHaveTextContent('myplace');
+});
+it('can create the first mosque without a default membership', async () => {
+  const user = userEvent.setup();
+  accountWithoutCurrentMembership();
+  await user.click(screen.getByText('إنشاء مسجد جديد'));
+  await user.type(screen.getByLabelText('اسم المسجد'), 'الرحمة');
+  await user.click(screen.getByText('إنشاء المسجد'));
+  await waitFor(() => expect(screen.getByTestId('now')).toHaveTextContent('created'));
+});

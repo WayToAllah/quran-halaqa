@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import {
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
@@ -23,6 +24,7 @@ export interface AuthState {
   /** True when `ready` was reached from a device-local confirmation because the
    * server could not be reached — the app is usable but its data is stale. */
   offlineSession: boolean;
+  signUp: (email: string, password: string) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signOutUser: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
@@ -126,6 +128,9 @@ export function useAuth(): AuthState {
     user,
     member,
     offlineSession,
+    signUp: async (email, password) => {
+      await createUserWithEmailAndPassword(auth, email.trim(), password);
+    },
     signIn: async (email, password) => {
       await signInWithEmailAndPassword(auth, email, password);
     },
