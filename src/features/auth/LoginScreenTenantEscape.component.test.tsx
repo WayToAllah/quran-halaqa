@@ -14,6 +14,7 @@ function deniedAuth(): AuthState {
     member: null,
     offlineSession: false,
     signIn: vi.fn(),
+    signUp: vi.fn(),
     signOutUser: vi.fn(),
     retry: vi.fn(),
   } as unknown as AuthState;
@@ -125,4 +126,25 @@ it('can create the first mosque without a default membership', async () => {
   await user.type(screen.getByLabelText('اسم المسجد'), 'الرحمة');
   await user.click(screen.getByText('إنشاء المسجد'));
   await waitFor(() => expect(screen.getByTestId('now')).toHaveTextContent('created'));
+});
+
+it('opens Google without submitting the password form and handles cancellation or blocked popups', async () => {
+  const user = userEvent.setup();
+  const signInWithGoogle = vi
+    .fn()
+    .mockRejectedValueOnce({ code: 'auth/popup-closed-by-user' })
+    .mockRejectedValueOnce({ code: 'auth/popup-blocked' });
+  const auth = { ...deniedAuth(), status: 'signed-out' as const, signInWithGoogle };
+  render(
+    <TenantProvider>
+      <LoginScreen auth={auth} />
+    </TenantProvider>,
+  );
+  await user.click(screen.getByText('المتابعة باستخدام Google'));
+  expect(signInWithGoogle).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByText('إنشاء حساب جديد'));
+  await user.click(screen.getByText('المتابعة باستخدام Google'));
+  expect(await screen.findByText(/النوافذ المنبثقة/)).toBeInTheDocument();
+  expect(auth.signIn).not.toHaveBeenCalled();
+  expect(auth.signUp).not.toHaveBeenCalled();
 });

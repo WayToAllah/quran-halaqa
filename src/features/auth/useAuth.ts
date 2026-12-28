@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import {
+  GoogleAuthProvider,
+  signInWithPopup,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -24,6 +26,7 @@ export interface AuthState {
   /** True when `ready` was reached from a device-local confirmation because the
    * server could not be reached — the app is usable but its data is stale. */
   offlineSession: boolean;
+  signInWithGoogle: () => Promise<void>;
   signUp: (email: string, password: string) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signOutUser: () => Promise<void>;
@@ -128,6 +131,11 @@ export function useAuth(): AuthState {
     user,
     member,
     offlineSession,
+    signInWithGoogle: async () => {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      await signInWithPopup(auth, provider);
+    },
     signUp: async (email, password) => {
       await createUserWithEmailAndPassword(auth, email.trim(), password);
     },

@@ -30,6 +30,17 @@ export function loginErrorMessage(err: unknown): string {
       return 'مفيش اتصال بالإنترنت. أول تسجيل دخول على الجهاز لازم يكون فيه نت.';
     case 'auth/too-many-requests':
       return 'محاولات كتير ورا بعض. استنى شوية وحاول تاني.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return '';
+    case 'auth/popup-blocked':
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'افتح الرابط في المتصفح واسمح بالنوافذ المنبثقة، أو ادخل بالبريد وكلمة السر.';
+    case 'auth/unauthorized-domain':
+    case 'auth/operation-not-allowed':
+      return 'الدخول بجوجل غير متاح حاليًا. استخدم البريد وكلمة السر.';
+    case 'auth/account-exists-with-different-credential':
+      return 'البريد ده مرتبط بحساب موجود. ادخل بطريقة تسجيلك الأصلية عشان تفتح حلقاتك.';
     case 'auth/email-already-in-use':
       return 'البريد ده مسجّل بالفعل. جرّب الدخول أو استعادة كلمة السر.';
     case 'auth/weak-password':
