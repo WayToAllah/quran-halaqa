@@ -11,6 +11,9 @@ vi.mock('../data/users.repo', () => ({
   getUserMosqueIds: (...a: unknown[]) => getUserMosqueIdsMock(...a),
 }));
 vi.mock('../data/mosques.repo', () => ({
+  getMembership: async (_m: string, uid: string) =>
+    uid === 'limited' ? { role: 'teacher', halaqaIds: ['selected'] } : { role: 'admin' },
+  getHalaqa: async (_m: string, id: string) => halaqa(id, id),
   getMosque: (...a: unknown[]) => getMosqueMock(...a),
   listHalaqat: (...a: unknown[]) => listHalaqatMock(...a),
 }));
@@ -139,4 +142,11 @@ describe('useMemberships', () => {
     await waitFor(() => expect(screen.getByTestId('out')).toHaveTextContent('altayseer/main'));
     expect(getMosqueMock).toHaveBeenCalledTimes(1);
   });
+});
+
+it('loads only assigned documents without querying the entire mosque', async () => {
+  getMosqueMock.mockResolvedValue(mosque('altayseer', 'التيسير'));
+  render(<Probe uid="limited" />);
+  await waitFor(() => expect(screen.getByTestId('out')).toHaveTextContent('altayseer/selected'));
+  expect(listHalaqatMock).not.toHaveBeenCalled();
 });

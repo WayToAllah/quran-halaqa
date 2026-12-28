@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { DEFAULT_TENANT } from '../config';
 import { getUserMosqueIds } from '../data/users.repo';
-import { getMosque, listHalaqat } from '../data/mosques.repo';
+import { getMembership, getHalaqa, getMosque, listHalaqat } from '../data/mosques.repo';
 import { buildTenantOptions, type MosqueEntry, type TenantOption } from '../domain/memberships';
-import type { Tenant } from '../domain/tenant';
+import type { Halaqa } from '../types';
+import { isValidTenantId, type Tenant } from '../domain/tenant';
 
 /**
  * The mosques + halaqat this account can choose between — the input the mosque
@@ -49,11 +50,20 @@ export function useMemberships(uid: string | null, current: Tenant) {
       const entries: MosqueEntry[] = await Promise.all(
         Array.from(mosqueIds, async (mosqueId) => {
           try {
+            const membership = await getMembership(mosqueId, uid);
+            if (!membership) return { mosqueId, mosque: null, halaqat: [] };
+            const restricted = membership.role === 'teacher';
             const [mosque, halaqat] = await Promise.all([
               getMosque(mosqueId),
-              listHalaqat(mosqueId),
+              restricted
+                ? Promise.all(
+                    (membership.halaqaIds ?? [])
+                      .filter(isValidTenantId)
+                      .map((id) => getHalaqa(mosqueId, id)),
+                  ).then((rows) => rows.filter((h): h is Halaqa => !!h))
+                : listHalaqat(mosqueId),
             ]);
-            return { mosqueId, mosque, halaqat };
+            return { mosqueId, mosque, halaqat, restricted };
           } catch {
             return { mosqueId, mosque: null, halaqat: [] };
           }

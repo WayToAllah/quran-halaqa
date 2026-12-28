@@ -1,4 +1,13 @@
-import { collection, doc, getDoc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  getDocFromServer,
+  onSnapshot,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import { genId } from '../domain/ids';
 import { DEFAULT_ATTENDANCE_BADGE_THRESHOLD } from '../domain/mosqueSetup';
 import { db } from './firebase';
@@ -15,7 +24,7 @@ import type { Halaqa, Mosque, MosqueMember } from '../types';
  * second mosque to look up.
  */
 export async function getMembership(mosqueId: string, uid: string): Promise<MosqueMember | null> {
-  const snap = await getDoc(doc(db, 'mosques', mosqueId, 'members', uid));
+  const snap = await getDocFromServer(doc(db, 'mosques', mosqueId, 'members', uid));
   return snap.exists() ? (snap.data() as MosqueMember) : null;
 }
 
@@ -65,4 +74,25 @@ export async function addHalaqa(mosqueId: string, name: string): Promise<string>
     halaqa,
   );
   return halaqa.id;
+}
+
+export function watchAssignment(
+  m: string,
+  uid: string,
+  initial: MosqueMember,
+  changed: () => void,
+) {
+  return onSnapshot(
+    doc(db, 'mosques', m, 'members', uid),
+    (snap) => {
+      if (snap.metadata.fromCache) return;
+      const next = snap.data();
+      if (
+        next?.role !== initial.role ||
+        JSON.stringify(next?.halaqaIds) !== JSON.stringify(initial.halaqaIds)
+      )
+        changed();
+    },
+    changed,
+  );
 }

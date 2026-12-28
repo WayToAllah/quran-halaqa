@@ -1,3 +1,6 @@
+import { invitationLocation } from './data/invitations';
+import { AcceptInvitation } from './features/tenant/Invitations';
+import { useEffect } from 'preact/hooks';
 import { useRef, useState } from 'preact/hooks';
 import { useAppBarHeight } from './ui/appBar';
 import { ToastProvider } from './ui/ToastProvider';
@@ -27,6 +30,10 @@ const TABS: { id: Tab; label: string; Icon: (p: { class?: string }) => JSX.Eleme
   { id: 'stats', label: 'إحصائيات', Icon: StatsIcon },
 ];
 
+function TenantShell() {
+  const t = useTenant();
+  return <AppShell key={JSON.stringify([t.mosqueId, t.halaqaId])} />;
+}
 function AppShell() {
   const { mosqueId, halaqaId } = useTenant();
   const auth = useAuth();
@@ -38,6 +45,22 @@ function AppShell() {
   const headerRef = useRef<HTMLElement>(null);
   useAppBarHeight(headerRef);
   const online = useOnlineStatus();
+  const [invite, setInvite] = useState(invitationLocation);
+  useEffect(() => {
+    const changed = () => setInvite(invitationLocation());
+    window.addEventListener('hashchange', changed);
+    return () => window.removeEventListener('hashchange', changed);
+  }, []);
+  if (invite && auth.user && !auth.user.isAnonymous && auth.status !== 'signed-out') {
+    return (
+      <AcceptInvitation
+        key={invite.token + auth.user.uid}
+        {...invite}
+        auth={auth}
+        done={() => setInvite(null)}
+      />
+    );
+  }
 
   if (auth.status === 'loading' || auth.status === 'checking-membership') {
     return <LoginScreen auth={auth} />;
@@ -162,7 +185,7 @@ export function App() {
     <ToastProvider>
       <TenantProvider>
         <DraftGuardProvider>
-          <AppShell />
+          <TenantShell />
         </DraftGuardProvider>
       </TenantProvider>
     </ToastProvider>

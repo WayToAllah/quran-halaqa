@@ -40,11 +40,42 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
-    // Deliberately UNCHANGED: still exactly one exists() lookup. This runs on
-    // every student and record access, and rules lookups are billed reads, so
-    // adding an ownerUid fallback here would quietly double the cost of the
-    // busiest path in the app. The owner gets a real members/{uid} document
-    // instead, written immediately after the mosque (see isMosqueOwner).
+    function member(m) {
+      return get(/databases/$(database)/documents/mosques/$(m)/members/$(request.auth.uid)).data;
+    }
+    function manager(m) {
+      return isSignedIn() && member(m).role in ['owner','admin'];
+    }
+    function allowed(m,h) {
+      return manager(m) || (isSignedIn() && member(m).role == 'teacher' && h in member(m).halaqaIds);
+    }
+    function validScope(d) {
+      return d.halaqaIds is list && d.halaqaIds.size() > 0 && d.halaqaIds.size() <= 50;
+    }
+    // Migrated mosques recorded ownership only on the membership.
+    function controlsStaff(m,uid) {
+      let owner = get(/databases/$(database)/documents/mosques/$(m)).data.get('ownerUid',null);
+      return owner == uid || (owner == null &&
+        get(/databases/$(database)/documents/mosques/$(m)/members/$(uid)).data.role == 'owner');
+    }
+    function issuerValid(m,d) {
+      return get(/databases/$(database)/documents/mosques/$(m)/members/$(d.issuer)).data.role in ['owner','admin']
+        && (d.role == 'teacher' || controlsStaff(m,d.issuer));
+    }
+    function redeem(m,d) {
+      let path = /databases/$(database)/documents/mosques/$(m)/invites/$(d.invite);
+      let ticket = get(path).data;
+      return d.invite is string && d.invite.matches('^[a-f0-9-]{36}$')
+        && d.keys().hasOnly(['role','halaqaIds','invite','email'])
+        && d.email == request.auth.token.email
+        && ticket.created + duration.value(48,'h') > request.time
+        && ticket.role == d.role && ticket.halaqaIds == d.halaqaIds
+        && issuerValid(m,ticket) && !existsAfter(path);
+    }
+    function statsAccess(d) {
+      let m = d.get('mosqueId','altayseer');
+      return manager(m) || (d.keys().hasAll(['halaqaId']) && allowed(m,d.halaqaId));
+    }
     function isMosqueMember(mosqueId) {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/mosques/$(mosqueId)/members/$(request.auth.uid));
@@ -92,27 +123,46 @@ service cloud.firestore {
       // under it with no way to reach them again.
       allow delete: if false;
 
+      match /invites/{token} {
+        allow get: if isRealUser() && request.time < resource.data.created + duration.value(48,'h');
+        allow list: if false;
+        allow create: if manager(mosqueId) && token.matches('^[a-f0-9-]{36}$')
+          && request.resource.data.created == request.time
+          && request.resource.data.issuer == request.auth.uid
+          && validScope(request.resource.data)
+          && (request.resource.data.role == 'teacher' ||
+            (request.resource.data.role == 'admin' && controlsStaff(mosqueId,request.auth.uid)));
+        allow delete: if manager(mosqueId) || (isRealUser()
+          && getAfter(/databases/$(database)/documents/mosques/$(mosqueId)/members/$(request.auth.uid)).data.invite == token);
+      }
       match /members/{uid} {
-        allow read: if isMosqueMember(mosqueId);
-        // Only the owner grants access, and only ever a role — never arbitrary
+        allow get: if (isSignedIn() && request.auth.uid == uid) || manager(mosqueId);
+        allow list: if manager(mosqueId);
+        allow create: if isRealUser() && request.auth.uid == uid && redeem(mosqueId, request.resource.data);
+        allow update: if isRealUser() && controlsStaff(mosqueId,request.auth.uid) && resource.data.role == 'teacher'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['halaqaIds'])
+          && validScope(request.resource.data);
+
+        // Direct grants by the owner carry only a role — never arbitrary
         // data. The owner writes their own entry here right after creating the
         // mosque; if that second write is lost, they can simply retry, because
         // this rule is authorised by ownerUid on the mosque, not by membership.
         allow create, update: if isMosqueOwner(mosqueId)
           && request.resource.data.keys().hasOnly(['role'])
           && request.resource.data.role in ['owner', 'admin'];
-        allow delete: if isMosqueOwner(mosqueId);
+        allow delete: if isRealUser() && controlsStaff(mosqueId,request.auth.uid) && uid != request.auth.uid && resource.data.role != 'owner';
       }
 
       match /halaqat/{halaqaId} {
-        allow read, write: if isMosqueMember(mosqueId);
+        allow read: if allowed(mosqueId,halaqaId);
+        allow write: if manager(mosqueId);
 
         match /students/{studentId} {
-          allow read, write: if isMosqueMember(mosqueId);
+          allow read, write: if allowed(mosqueId,halaqaId);
         }
 
         match /records/{recordId} {
-          allow read, write: if isMosqueMember(mosqueId);
+          allow read, write: if allowed(mosqueId,halaqaId);
         }
       }
     }
@@ -159,14 +209,14 @@ service cloud.firestore {
       // all مسجد التيسير's, so a missing mosqueId reads as 'altayseer'.
       allow create: if request.resource.data.mosqueId is string
         && request.resource.data.mosqueId.matches('^[A-Za-z0-9_-]{1,64}$')
-        && isMosqueMember(request.resource.data.mosqueId);
-      allow update: if isMosqueMember(resource.data.get('mosqueId', 'altayseer'))
+        && statsAccess(request.resource.data);
+      allow update: if statsAccess(resource.data) && statsAccess(request.resource.data)
         && request.resource.data.mosqueId == resource.data.get('mosqueId', 'altayseer');
       // Deleting a page that was never published is a no-op; let any real
       // user's delete of a missing doc through so a student delete never fails.
       allow delete: if resource == null
         ? isRealUser()
-        : isMosqueMember(resource.data.get('mosqueId', 'altayseer'));
+        : statsAccess(resource.data);
     }
   }
 }

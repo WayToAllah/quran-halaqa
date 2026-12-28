@@ -129,7 +129,9 @@ export interface Mosque {
 }
 
 export interface MosqueMember {
-  role: 'owner' | 'admin';
+  role: 'owner' | 'admin' | 'teacher';
+  halaqaIds?: string[];
+  email?: string;
 }
 
 export interface Halaqa {
@@ -161,6 +163,7 @@ export interface PublicStats {
    *  against this mosque's members and never lets it change. Absent on pages
    *  written before multi-mosque, which are all مسجد التيسير's. */
   mosqueId?: string;
+  halaqaId?: string;
   /** Every word this student has missed, kept across sessions: still-red and
    *  since-fixed (green), in the mushaf viewer's short format. Absent until a
    *  word was marked at all. */

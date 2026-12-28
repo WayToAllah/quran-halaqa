@@ -23,6 +23,7 @@ import type { Halaqa, Mosque } from '../types';
 export const MAX_INDEXED_MOSQUES = 50;
 
 export interface TenantOption {
+  restricted?: boolean;
   mosqueId: string;
   mosqueName: string;
   halaqaId: string;
@@ -35,6 +36,7 @@ export interface TenantOption {
 /** One indexed mosque after fetching: `mosque` is null when the rules refused
  * the read (or it simply doesn't exist). */
 export interface MosqueEntry {
+  restricted?: boolean;
   mosqueId: string;
   mosque: Mosque | null;
   halaqat: Halaqa[];
@@ -65,7 +67,7 @@ export function parseUserIndex(raw: unknown): string[] {
  */
 export function buildTenantOptions(entries: MosqueEntry[]): TenantOption[] {
   const options: TenantOption[] = [];
-  for (const { mosqueId, mosque, halaqat } of entries) {
+  for (const { mosqueId, mosque, halaqat, restricted } of entries) {
     // Unreadable (rules said no) or empty — nothing to open either way.
     if (!mosque || halaqat.length === 0) continue;
     const mosqueName = mosque.name?.trim() || mosqueId;
@@ -74,6 +76,7 @@ export function buildTenantOptions(entries: MosqueEntry[]): TenantOption[] {
     );
     for (const h of sorted) {
       options.push({
+        ...(restricted ? { restricted: true } : {}),
         mosqueId,
         mosqueName,
         halaqaId: h.id,

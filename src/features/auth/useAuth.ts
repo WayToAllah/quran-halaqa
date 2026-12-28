@@ -10,7 +10,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth } from '../../data/firebase';
-import { getMembership } from '../../data/mosques.repo';
+import { getMembership, watchAssignment } from '../../data/mosques.repo';
 import { rememberMembership, recallMembership, forgetMembership } from '../../data/membershipCache';
 import { classifyMembershipError } from '../../domain/authErrors';
 import { useTenant } from '../tenant/TenantContext';
@@ -50,7 +50,7 @@ export interface AuthState {
  * this account, the app opens against the local record instead.
  */
 export function useAuth(): AuthState {
-  const { mosqueId } = useTenant();
+  const { mosqueId, halaqaId } = useTenant();
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<User | null>(null);
   const [member, setMember] = useState<MosqueMember | null>(null);
@@ -65,7 +65,7 @@ export function useAuth(): AuthState {
       setStatus('checking-membership');
       try {
         const m = await getMembership(mosqueId, u.uid);
-        if (m) {
+        if (m && (m.role !== 'teacher' || m.halaqaIds?.includes(halaqaId))) {
           rememberMembership(mosqueId, u.uid, m);
           setMember(m);
           setOfflineSession(false);
@@ -91,7 +91,7 @@ export function useAuth(): AuthState {
         // accusing the account of having no access.
         const cached = recallMembership(mosqueId, u.uid);
         console.warn('membership check unreachable:', err);
-        if (cached) {
+        if (cached && cached.role !== 'teacher' && !cached.email) {
           setMember(cached);
           setOfflineSession(true);
           setStatus('ready');
@@ -101,7 +101,7 @@ export function useAuth(): AuthState {
         }
       }
     },
-    [mosqueId],
+    [mosqueId, halaqaId],
   );
 
   useEffect(() => {
@@ -118,6 +118,11 @@ export function useAuth(): AuthState {
     });
     return unsubscribe;
   }, [check]);
+
+  useEffect(() => {
+    if (status !== 'ready' || !user || !member || !member.email) return;
+    return watchAssignment(mosqueId, user.uid, member, () => setRetryTick((n) => n + 1));
+  }, [status, user, member, mosqueId]);
 
   // A retry re-runs the check against the session already in hand.
   useEffect(() => {

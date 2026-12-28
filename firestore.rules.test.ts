@@ -21,7 +21,17 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import { readFileSync } from 'fs';
-import { doc, getDoc, setDoc, deleteDoc, updateDoc } from 'firebase/firestore';
+import {
+  doc,
+  getDoc,
+  setDoc,
+  deleteDoc,
+  updateDoc,
+  writeBatch,
+  serverTimestamp,
+  collection,
+  getDocs,
+} from 'firebase/firestore';
 
 const PROJECT_ID = 'demo-quran-halaqa-rules-test';
 const MOSQUE_ID = 'altayseer';
@@ -433,5 +443,101 @@ describe('names — rename a mosque or halaqa, add a halaqa', () => {
     const db = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
     await assertFails(updateDoc(doc(db, 'mosques', M, 'halaqat', 'h1'), { name: 'x' }));
     await assertFails(setDoc(doc(db, 'mosques', M, 'halaqat', 'h3'), { name: 'x' }));
+  });
+});
+
+describe('Scoped teacher invitation', () => {
+  const token = '12345678-1234-1234-1234-123456789abc';
+  const base = 'mosques/altayseer';
+  const invite = base + '/invites/' + token;
+  const ticket = {
+    issuer: ADMIN_UID,
+    role: 'teacher',
+    halaqaIds: ['main'],
+    created: serverTimestamp(),
+  };
+  function accept(uid: string, ids = ['main'], role = 'teacher') {
+    const email = uid + '@example.com';
+    const db = testEnv.authenticatedContext(uid, { email }).firestore();
+    const batch = writeBatch(db);
+    batch.set(doc(db, base + '/members/' + uid), { role, halaqaIds: ids, email, invite: token });
+    batch.delete(doc(db, invite));
+    batch.set(doc(db, 'users', uid), { mosqueIds: [MOSQUE_ID] });
+    return batch.commit();
+  }
+  it('enforces the exact invitation, single use, revocation and scope', async () => {
+    const admin = testEnv.authenticatedContext(ADMIN_UID).firestore();
+    const teacher = testEnv
+      .authenticatedContext('teacher', { email: 'teacher@example.com' })
+      .firestore();
+    await assertFails(setDoc(doc(teacher, invite), ticket));
+    await assertSucceeds(setDoc(doc(admin, invite), ticket));
+    await assertFails(accept('teacher', ['main', 'other']));
+    await assertFails(accept('teacher', ['main'], 'admin'));
+    await assertFails(
+      setDoc(doc(teacher, base + '/members/teacher'), {
+        role: 'teacher',
+        halaqaIds: ['main'],
+        email: 'teacher@example.com',
+        invite: token,
+      }),
+    );
+    await assertSucceeds(accept('teacher'));
+    await assertFails(accept('second'));
+    await assertSucceeds(getDoc(doc(teacher, base + '/halaqat/main')));
+    await assertFails(getDocs(collection(teacher, base + '/halaqat')));
+    await assertFails(getDocs(collection(teacher, base + '/members')));
+    await assertFails(setDoc(doc(teacher, base + '/halaqat/main'), { name: 'changed' }));
+    for (const sub of ['students', 'records']) {
+      await assertSucceeds(
+        setDoc(doc(teacher, base + '/halaqat/main/' + sub + '/one'), { name: 'test' }),
+      );
+      await assertFails(getDoc(doc(teacher, base + '/halaqat/other/' + sub + '/one')));
+      await assertFails(
+        setDoc(doc(teacher, base + '/halaqat/other/' + sub + '/one'), { name: 'test' }),
+      );
+    }
+    await assertFails(
+      setDoc(doc(teacher, 'publicStats', TOKEN), { mosqueId: MOSQUE_ID, halaqaId: 'main' }),
+    );
+    await assertSucceeds(
+      setDoc(doc(teacher, 'publicStats', 'newtoken'), { mosqueId: MOSQUE_ID, halaqaId: 'main' }),
+    );
+    await assertFails(
+      setDoc(doc(teacher, 'publicStats', 'newtoken'), { mosqueId: MOSQUE_ID, halaqaId: 'other' }),
+    );
+    await testEnv.withSecurityRulesDisabled((c) =>
+      setDoc(doc(c.firestore(), base + '/members/legacyOwner'), { role: 'owner' }),
+    );
+    const owner = testEnv.authenticatedContext('legacyOwner').firestore();
+    await assertFails(updateDoc(doc(admin, base + '/members/teacher'), { halaqaIds: ['other'] }));
+    await assertSucceeds(
+      updateDoc(doc(owner, base + '/members/teacher'), { halaqaIds: ['other'] }),
+    );
+    await assertFails(getDoc(doc(teacher, base + '/halaqat/main')));
+    await assertSucceeds(getDoc(doc(teacher, base + '/halaqat/other')));
+    await assertSucceeds(deleteDoc(doc(owner, base + '/members/teacher')));
+    await assertFails(getDoc(doc(teacher, base + '/halaqat/other')));
+    await assertFails(getDoc(doc(teacher, base + '/halaqat/main')));
+  });
+  it('only the owner issues manager invitations', async () => {
+    const admin = testEnv.authenticatedContext(ADMIN_UID).firestore();
+    await assertFails(setDoc(doc(admin, invite), { ...ticket, role: 'admin' }));
+    await testEnv.withSecurityRulesDisabled((c) =>
+      setDoc(doc(c.firestore(), base + '/members/legacyOwner'), { role: 'owner' }),
+    );
+    const owner = testEnv.authenticatedContext('legacyOwner').firestore();
+    await assertSucceeds(
+      setDoc(doc(owner, invite), { ...ticket, issuer: 'legacyOwner', role: 'admin' }),
+    );
+    await assertSucceeds(accept('newAdmin', ['main'], 'admin'));
+    const manager = testEnv.authenticatedContext('newAdmin').firestore();
+    await assertSucceeds(getDocs(collection(manager, base + '/halaqat')));
+  });
+  it('rejects expired invitations', async () => {
+    await testEnv.withSecurityRulesDisabled((c) =>
+      setDoc(doc(c.firestore(), invite), { ...ticket, created: new Date(0) }),
+    );
+    await assertFails(accept('teacher'));
   });
 });

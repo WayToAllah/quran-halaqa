@@ -91,7 +91,7 @@ export async function republishPublicStatsFor(tenant: Tenant, studentIds: string
             inputs.halaqaDatesDesc,
             seasons,
           );
-          await setPublicStats(student.parentToken, { ...stats, mosqueId });
+          await setPublicStats(student.parentToken, { ...stats, mosqueId, halaqaId });
         } catch (err) {
           console.warn('republishPublicStatsFor: failed for', id, err);
         }

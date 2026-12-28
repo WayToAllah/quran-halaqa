@@ -1,3 +1,4 @@
+import { Staff } from './Invitations';
 import { createPortal } from 'preact/compat';
 import { useState } from 'preact/hooks';
 import { CreateMosqueModal } from './CreateMosqueModal';
@@ -23,6 +24,7 @@ export function TenantSwitcher({ uid }: { uid: string | null }) {
   const { tenant, setTenant } = useTenantControls();
   const { hasDraft } = useDraftGuard();
   const { options, loading, reload } = useMemberships(uid, tenant);
+  const [staff, setStaff] = useState(false);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<TenantOption | null>(null);
   const [creating, setCreating] = useState(false);
@@ -114,10 +116,21 @@ export function TenantSwitcher({ uid }: { uid: string | null }) {
         <span class="text-[9px] text-taupe">▾</span>
       </button>
 
+      {staff &&
+        current &&
+        !current.restricted &&
+        createPortal(
+          <Staff
+            uid={uid}
+            options={options.filter((o) => o.mosqueId === tenant.mosqueId)}
+            close={() => setStaff(false)}
+          />,
+          document.body,
+        )}
       {open && (
         <div class="fixed inset-0 z-40" onClick={() => setOpen(false)}>
           <div
-            class="absolute top-[calc(var(--app-bar-h,69px)-4px)] right-3 left-3 sm:left-auto sm:w-72 bg-white rounded-2xl border border-hairline shadow-lg overflow-hidden"
+            class="absolute top-[calc(var(--app-bar-h,69px)-4px)] right-3 left-3 sm:left-auto sm:w-72 bg-white rounded-2xl border border-hairline shadow-lg max-h-[75dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {options.map((o) => {
@@ -136,30 +149,45 @@ export function TenantSwitcher({ uid }: { uid: string | null }) {
                     <span class="text-[13px] font-bold text-ink-dark">{o.mosqueName}</span>
                     <span class="text-[11px] text-taupe">{o.halaqaName}</span>
                   </button>
-                  <button
-                    type="button"
-                    aria-label={`تعديل ${o.mosqueName} — ${o.halaqaName}`}
-                    class="px-4 text-[14px] text-taupe"
-                    onClick={() => {
-                      setOpen(false);
-                      setEditing(o);
-                    }}
-                  >
-                    ✏️
-                  </button>
+                  {!o.restricted && (
+                    <button
+                      type="button"
+                      aria-label={`تعديل ${o.mosqueName} — ${o.halaqaName}`}
+                      class="px-4 text-[14px] text-taupe"
+                      onClick={() => {
+                        setOpen(false);
+                        setEditing(o);
+                      }}
+                    >
+                      ✏️
+                    </button>
+                  )}
                 </div>
               );
             })}
-            <button
-              type="button"
-              class="w-full text-right px-4 py-3 text-[12.5px] font-bold text-forest border-t border-hairline"
-              onClick={() => {
-                setOpen(false);
-                setAddingHalaqa(true);
-              }}
-            >
-              {`＋ حلقة جديدة في ${current ? current.mosqueName : tenant.mosqueId}`}
-            </button>
+            {current && !current.restricted && (
+              <button
+                class="w-full text-right p-4 text-sm font-bold text-forest"
+                onClick={() => {
+                  setOpen(false);
+                  setStaff(true);
+                }}
+              >
+                إدارة المحفظين
+              </button>
+            )}
+            {!current?.restricted && (
+              <button
+                type="button"
+                class="w-full text-right px-4 py-3 text-[12.5px] font-bold text-forest border-t border-hairline"
+                onClick={() => {
+                  setOpen(false);
+                  setAddingHalaqa(true);
+                }}
+              >
+                {`＋ حلقة جديدة في ${current ? current.mosqueName : tenant.mosqueId}`}
+              </button>
+            )}
             <button
               type="button"
               class="w-full text-right px-4 py-3 text-[12.5px] font-bold text-forest border-t border-hairline"
