@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useStudents } from '../../hooks/useStudents';
 import { usePreviousSession } from '../../hooks/usePreviousSession';
-import { saveRecord } from '../../data/records.repo';
+import { saveRecord, type RecordCommit } from '../../data/records.repo';
+import { WriteConflictError } from '../../data/writeConflict';
 import { republishPublicStatsFor } from '../../data/publishStats';
 import { normAr } from '../../domain/text';
 import { getStudentName, findStudentRecordOnDate } from '../../domain/students';
@@ -196,6 +197,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
   // The record currently being edited (kept so the evaluation card can render
   // its loh/madi even when there's no live "previous session" to evaluate).
   const [editingRecordData, setEditingRecordData] = useState<SessionRecord | null>(null);
+  const [editConflict, setEditConflict] = useState<string | null>(null);
 
   const {
     prev: prevSession,
@@ -348,6 +350,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
      * teacher edited it in the evaluation card — saved alongside `rec`. */
     prevUpdate: SessionRecord | null;
     originalPrevious: SessionRecord | null;
+    originalRecord: SessionRecord | null;
   } | null>(null);
   // Dismissing a running save returns the draft to its author. Its eventual
   // response must not reset their subsequent edits or open a stale message.
@@ -601,6 +604,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
     setStudentQuery('');
     setEditingId(null);
     setEditingRecordData(null);
+    setEditConflict(null);
     clearSessionFields();
     formOwnerRef.current = null;
     // Allow the same record to be re-opened for edit later (e.g. cancel then
@@ -627,6 +631,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
     setPrevEdits(null);
     setEditingId(r.id);
     setEditingRecordData(r);
+    setEditConflict(null);
     // A deleted student's id must never resolve to a new pupil of the same name.
     const student = students.find((s) => s.id === r.studentId) ?? null;
     setSelectedStudentId(r.studentId || null);
@@ -982,6 +987,10 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
   // confirm in the modal (or they go back and keep editing). This is why the
   // summary doubles as the teacher's own review of the session.
   function previewSave(draft: SessionRecord, isEditing: boolean) {
+    if (isEditing && editingRecordData?.id !== draft.id) {
+      showToast('تعذّر التحقق من الجلسة. افتحها من السجل مرة تانية.', true);
+      return;
+    }
     // A duplicate/empty-session confirmation can outlive the profile it opened on.
     const student = currentStudent.current;
     if (!student || student.id !== draft.studentId) {
@@ -1008,6 +1017,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
       studentId: student.id,
       prevUpdate,
       originalPrevious: prevSession,
+      originalRecord: isEditing ? editingRecordData : null,
     });
   }
 
@@ -1025,35 +1035,38 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
   async function commitPendingSave(send: boolean) {
     if (!pendingSave || saving) return;
     if (!sameRecipient(currentStudent.current, pendingSave)) return;
-    const { rec, message, phone, isEditing, studentId, prevUpdate } = pendingSave;
+    const { rec, message, phone, isEditing, studentId, prevUpdate, originalRecord } = pendingSave;
     dismissedWhileSaving.current = false;
     setSaving(true);
     try {
-      // Firestore's setDoc() promise waits for a SERVER ack. Offline, the SDK
-      // queues the write and the promise never settles — awaiting it outright
-      // left the teacher stuck on "جاري الحفظ…" with no way out and no error.
-      // So: wait a bounded time, then carry on. The write is already in the
-      // SDK's queue and flushes by itself when the connection returns.
-      // Commit a previous-assignment correction and the reviewed record together.
-      const write = saveRecord(mosqueId, halaqaId, rec, prevUpdate, pendingSave.originalPrevious);
+      const write = saveRecord(
+        mosqueId,
+        halaqaId,
+        rec,
+        prevUpdate,
+        pendingSave.originalPrevious,
+        originalRecord,
+      );
       const affectedIds = new Set([
         studentId,
-        ...(editingRecordData?.studentId ? [editingRecordData.studentId] : []),
+        ...(originalRecord?.studentId ? [originalRecord.studentId] : []),
       ]);
       // Republishing needs a connection. Wait for acknowledgement even
       // when the UI has already handed an offline write to the SDK.
-      const publish = () => void republishPublicStatsFor(tenant, [...affectedIds]);
-      // A conflict-checked correction is a transaction. Unlike a regular
-      // session it cannot be queued offline, so never report it as queued.
-      const outcome = prevUpdate
-        ? await write.then(() => ({ status: 'settled' as const }))
-        : await raceTimeout(write, SAVE_ACK_TIMEOUT_MS);
+      const publish = (commit: RecordCommit) =>
+        void republishPublicStatsFor(tenant, [...affectedIds], commit);
+      // Only plain new sessions use the offline queue. Edits, promotions and
+      // corrections need a transaction and must wait for server confirmation.
+      const outcome =
+        isEditing || prevUpdate
+          ? { status: 'settled' as const, value: await write }
+          : await raceTimeout(write, SAVE_ACK_TIMEOUT_MS);
       if (outcome.status === 'pending') {
         // The deadline won, so this promise's eventual result is ours to
         // handle — otherwise a late rejection escapes unhandled.
         write.then(
-          () => {
-            publish();
+          (commit) => {
+            publish(commit);
             showToast('✓ رجع النت واترفعت الجلسة');
           },
           (err) => {
@@ -1063,7 +1076,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
         );
         showToast('📴 النت ضعيف — الجلسة اتسجلت على الجهاز وهترفع لوحدها', true);
       } else {
-        publish();
+        publish(outcome.value);
         showToast(isEditing ? '✓ تم تحديث الجلسة' : '✓ تم الحفظ بنجاح');
       }
       // The "مسجّل بالفعل" warning reads the day's coverage snapshot, which is
@@ -1088,7 +1101,20 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
       }
     } catch (err) {
       console.error('saveRecord failed:', err);
-      if (err instanceof Error && err.name === 'AssignmentConflictError') {
+      if (err instanceof WriteConflictError) {
+        const reason =
+          err.reason === 'missing'
+            ? 'الجلسة اتحذفت من جهاز تاني.'
+            : 'الجلسة اتغيّرت على جهاز تاني.';
+        if (!dismissedWhileSaving.current) {
+          setPendingSave(null);
+          if (isEditing) setEditConflict(reason);
+          // The duplicate-session banner can also open edits from a day snapshot.
+          // Don't keep offering the same stale check-in after this conflict.
+          void groupAttendance.refresh();
+        }
+        showToast(reason + ' لم يتم الحفظ.', true);
+      } else if (err instanceof Error && err.name === 'AssignmentConflictError') {
         if (dismissedWhileSaving.current) {
           showToast('لم يتم الحفظ. الواجب السابق اتغيّر، راجعه قبل المحاولة من جديد.', true);
           return;
@@ -1108,9 +1134,11 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
         });
       } else {
         showToast(
-          prevUpdate
-            ? 'تعذّر حفظ الجلسة والتصحيح. تصحيح الواجب السابق يحتاج اتصال بالإنترنت.'
-            : '⚠️ فشل الحفظ — تأكد من الإنترنت وحاول تاني',
+          isEditing
+            ? 'تعذّر تحديث الجلسة. التعديل يحتاج اتصال بالإنترنت. راجع الاتصال وحاول تاني.'
+            : prevUpdate
+              ? 'تعذّر حفظ الجلسة والتصحيح. تصحيح الواجب السابق يحتاج اتصال بالإنترنت.'
+              : '⚠️ فشل الحفظ — تأكد من الإنترنت وحاول تاني',
           true,
         );
       }
@@ -1296,6 +1324,12 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
             إلغاء
           </button>
         </div>
+      )}
+      {editConflict && (
+        <p role="alert" class="rounded-xl bg-red-50 px-4 py-3 text-sm text-[#B24A3A]">
+          {editConflict} تعديلاتك لسه موجودة هنا. انسخ اللي محتاجه قبل إلغاء التعديل، وبعدها راجع
+          السجل.
+        </p>
       )}
 
       <div>
@@ -1718,7 +1752,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
             onInput={(e) => setNote((e.target as HTMLTextAreaElement).value)}
           />
         </div>
-        {selectedStudent && (
+        {selectedStudent && !editConflict && (
           <FloatingSaveButton
             icon="💾"
             label={editingId ? 'تحديث الجلسة' : 'حفظ الجلسة'}

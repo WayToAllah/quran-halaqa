@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { WriteConflictError } from '../../data/writeConflict';
 import { ToastProvider } from '../../ui/ToastProvider';
 import { DraftGuardProvider } from '../tenant/DraftGuard';
 import type { SessionRecord, Student } from '../../types';
@@ -177,7 +178,7 @@ describe('RecordScreen — student identity and WhatsApp recipient', () => {
     expect(window.open).not.toHaveBeenCalled();
   });
 
-  it('also checks the recipient when the write times out and later completes', async () => {
+  it('also checks the recipient when a new session times out and later completes', async () => {
     vi.useFakeTimers();
     let finish!: () => void;
     save.mockReturnValue(
@@ -185,9 +186,14 @@ describe('RecordScreen — student identity and WhatsApp recipient', () => {
         finish = resolve;
       }),
     );
-    const changeRoster = show(session);
-    fireEvent.click(button(/تحديث الجلسة/));
-    fireEvent.click(button(/حدّث وأرسل واتساب/));
+    const changeRoster = show();
+    fireEvent.focus(picker());
+    fireEvent.mouseDown(button(/زيد أحمد/));
+    fireEvent.input(screen.getByPlaceholderText('أي ملاحظة عن أداء الطالب اليوم…'), {
+      target: { value: 'مراجعة' },
+    });
+    fireEvent.click(button(/حفظ الجلسة/));
+    fireEvent.click(button(/احفظ وأرسل واتساب/));
     changeRoster([]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(8000);
@@ -195,6 +201,55 @@ describe('RecordScreen — student identity and WhatsApp recipient', () => {
     expect(screen.queryByText('مراجعة قبل الحفظ')).toBeNull();
     expect(screen.getByText(/الجلسة مستنية النت/)).toBeInTheDocument();
     await act(async () => finish());
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { reason: 'missing' as const, message: 'الجلسة اتحذفت' },
+    { reason: 'changed' as const, message: 'الجلسة اتغيّرت' },
+  ])(
+    'keeps the draft and suppresses WhatsApp on a $reason session',
+    async ({ reason, message }) => {
+      const opened = { ...session, revision: 2 };
+      save.mockRejectedValueOnce(new WriteConflictError(reason));
+      show(opened);
+      const note = screen.getByPlaceholderText('أي ملاحظة عن أداء الطالب اليوم…');
+      fireEvent.input(note, { target: { value: 'تعديل لسه متحفظش' } });
+      fireEvent.click(button(/تحديث الجلسة/));
+      fireEvent.click(button(/حدّث وأرسل واتساب/));
+      expect(await screen.findByRole('alert')).toHaveTextContent(message);
+      expect(screen.queryByText('مراجعة قبل الحفظ')).toBeNull();
+      expect(note).toHaveValue('تعديل لسه متحفظش');
+      expect(save.mock.calls[0][2].note).toBe('تعديل لسه متحفظش');
+      expect(save.mock.calls[0][5]).toEqual(opened);
+      expect(window.open).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never calls an unconfirmed edit queued and keeps the draft when the server is unreachable', async () => {
+    vi.useFakeTimers();
+    let fail!: (error: Error) => void;
+    save.mockReturnValue(
+      new Promise<void>((_, reject) => {
+        fail = reject;
+      }),
+    );
+    show(session);
+    fireEvent.click(button(/تحديث الجلسة/));
+    expect(screen.getByText(/تحديث الجلسة يحتاج اتصال/)).toBeInTheDocument();
+    fireEvent.click(button(/حدّث وأرسل واتساب/));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000);
+    });
+    expect(screen.getByText('مراجعة قبل الحفظ')).toBeInTheDocument();
+    expect(screen.queryByText(/اتسجلت على الجهاز/)).toBeNull();
+    await act(async () => {
+      fail(new Error('offline'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText(/تعذّر تحديث الجلسة/)).toBeInTheDocument();
+    fireEvent.click(button(/رجوع للتعديل/));
+    expect(screen.getByDisplayValue(session.note!)).toBeInTheDocument();
     expect(window.open).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { getAllRecordsForStudent } from '../data/records.repo';
+import { byNewest } from '../domain/dates';
 import { normAr } from '../domain/text';
 import { getStudentName } from '../domain/students';
 import type { SessionRecord, Student } from '../types';
@@ -19,8 +20,8 @@ export interface RecordSearchResult {
  * closes. Instead, when there's a query we:
  *   1. match it against the full student list (≤50, always fully loaded) by
  *      normalized name substring, and
- *   2. fetch every matching student's records straight from Firestore via the
- *      indexed `studentId` query, then merge + sort newest-first.
+ *   2. search the shared live history when available. While it loads, use
+ *      the indexed `studentId` queries as a fallback.
  *
  * An empty query returns nothing here (the screen falls back to its paginated
  * list). Results are capped generously to mirror the live app's 200-row cap.
@@ -32,15 +33,32 @@ export function useRecordSearch(
   halaqaId: string,
   query: string,
   students: Student[],
+  live?: SessionRecord[],
 ): RecordSearchResult {
   const [results, setResults] = useState<SessionRecord[]>([]);
   const [searching, setSearching] = useState(false);
   const [resolved, setResolved] = useState(false);
   // Guards against out-of-order responses: only the latest query's result wins.
   const runIdRef = useRef(0);
+  const q = query.trim();
+  const matchingIds = useMemo(() => {
+    const normalized = normAr(q);
+    return new Set(
+      students.filter((s) => q && normAr(getStudentName(s)).includes(normalized)).map((s) => s.id),
+    );
+  }, [students, q]);
+  const liveResults = useMemo(() => {
+    if (!live || !q) return null;
+    return live
+      .filter((r) => r.studentId && matchingIds.has(r.studentId))
+      .sort(byNewest)
+      .slice(0, MAX_RESULTS);
+  }, [live, q, matchingIds]);
+  const hasLive = liveResults !== null;
 
   useEffect(() => {
-    const q = query.trim();
+    const runId = ++runIdRef.current;
+    if (hasLive) return;
     if (!q) {
       setResults([]);
       setSearching(false);
@@ -48,12 +66,8 @@ export function useRecordSearch(
       return;
     }
 
-    const runId = ++runIdRef.current;
-    const nq = normAr(q);
-    const matchingStudents = students.filter((s) => normAr(getStudentName(s)).includes(nq));
-
     // No student matches — resolve immediately with an empty set (no fetch).
-    if (matchingStudents.length === 0) {
+    if (matchingIds.size === 0) {
       setResults([]);
       setSearching(false);
       setResolved(true);
@@ -66,16 +80,13 @@ export function useRecordSearch(
     // Debounce so we don't fire a Firestore query on every keystroke.
     const timer = setTimeout(() => {
       Promise.all(
-        matchingStudents.map((s) =>
-          getAllRecordsForStudent(mosqueId, halaqaId, s.id).catch(() => []),
+        Array.from(matchingIds, (id) =>
+          getAllRecordsForStudent(mosqueId, halaqaId, id).catch(() => []),
         ),
       )
         .then((lists) => {
           if (runId !== runIdRef.current) return; // a newer query superseded this one
-          const merged = lists
-            .flat()
-            .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
-            .slice(0, MAX_RESULTS);
+          const merged = lists.flat().sort(byNewest).slice(0, MAX_RESULTS);
           setResults(merged);
           setSearching(false);
           setResolved(true);
@@ -89,7 +100,8 @@ export function useRecordSearch(
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [mosqueId, halaqaId, query, students]);
+  }, [mosqueId, halaqaId, q, matchingIds, hasLive]);
 
+  if (liveResults) return { results: liveResults, searching: false, resolved: true };
   return { results, searching, resolved };
 }

@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/preact';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import userEvent from '@testing-library/user-event';
+import { WriteConflictError } from '../../data/writeConflict';
 import { ToastProvider } from '../../ui/ToastProvider';
 import { StudentsScreen } from './StudentsScreen';
 import type { Student } from '../../types';
+import type { Season } from '../../domain/seasons';
 import type { SessionRecord } from '../../types';
 
 const students: Student[] = [
@@ -23,14 +25,20 @@ const records: SessionRecord[] = [
   { id: 'r1b', studentId: 's_1', date: '2026-07-02' },
 ];
 
-const saveStudentMock = vi.fn().mockResolvedValue(undefined);
-const updateStudentMock = vi.fn().mockResolvedValue(undefined);
-const deleteStudentMock = vi.fn(async (...args: unknown[]) =>
-  students.find((s) => s.id === args[2]),
-);
+const createStudentMock = vi.fn().mockResolvedValue(undefined);
+const updateStudentMock = vi.fn().mockResolvedValue(students[0]);
+const deleteStudentMock = vi.fn(async (_m: string, _h: string, original: Student) => original);
+const restoreStudentMock = vi.fn().mockResolvedValue({ ...students[1], revision: 1 });
+const ensureTokenMock = vi
+  .fn()
+  .mockResolvedValue({ ...students[1], parentToken: 'WINNING_TOKEN', revision: 1 });
+const reloadMock = vi.fn();
+const republishMock = vi.fn().mockResolvedValue(undefined);
 
 // Controllable so a test can render the empty roster.
 let studentsForHook: Student[] = students;
+let recordsForHook = records;
+let seasonsForHook: Season[] = [];
 vi.mock('../../hooks/useStudents', () => ({
   useStudents: () => ({ students: studentsForHook, loaded: true }),
 }));
@@ -42,21 +50,24 @@ vi.mock('../../data/excel', () => ({
     downloadXlsxMock(sheet, name),
 }));
 vi.mock('../../hooks/useSeasons', () => ({
-  useSeasons: () => ({ seasons: [], loaded: true, save: vi.fn() }),
+  useSeasons: () => ({ seasons: seasonsForHook, loaded: true, save: vi.fn() }),
 }));
 vi.mock('../../hooks/useAllRecords', () => ({
-  useAllRecords: () => ({ records, loaded: true }),
+  useAllRecords: () => ({ records: recordsForHook, loaded: true }),
 }));
 vi.mock('../../data/students.repo', () => ({
-  saveStudent: (...args: unknown[]) => saveStudentMock(...args),
+  createStudent: (...args: unknown[]) => createStudentMock(...args),
   updateStudent: (...args: unknown[]) => updateStudentMock(...args),
-  deleteStudent: (...args: unknown[]) => deleteStudentMock(...args),
+  deleteStudent: (m: string, h: string, original: Student) => deleteStudentMock(m, h, original),
+  restoreStudent: (...args: unknown[]) => restoreStudentMock(...args),
+  ensureParentToken: (...args: unknown[]) => ensureTokenMock(...args),
+  getStudentFromServer: (...args: unknown[]) => reloadMock(...args),
 }));
 // The screen now keeps the parent-page projection in sync on save/copy/delete.
 // Stubbed so this suite stays hermetic: the real modules reach for Firestore,
 // and a queued offline write never resolves.
 vi.mock('../../data/publishStats', () => ({
-  republishPublicStatsFor: vi.fn().mockResolvedValue(undefined),
+  republishPublicStatsFor: (...args: unknown[]) => republishMock(...args),
 }));
 
 function renderScreen() {
@@ -74,6 +85,8 @@ beforeEach(() => {
     vi.fn(() => true),
   );
   studentsForHook = students;
+  recordsForHook = records;
+  seasonsForHook = [];
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: vi.fn().mockResolvedValue(undefined) },
     configurable: true,
@@ -81,6 +94,26 @@ beforeEach(() => {
 });
 
 describe('StudentsScreen — list rendering', () => {
+  it('updates the badges when a season quota changes without replacing the roster or records', () => {
+    recordsForHook = [...records, { id: 'r2', studentId: 's_2', date: '2026-07-01' }];
+    const view = renderScreen();
+    expect(screen.getAllByTitle('المركز 1 في الحضور')).toHaveLength(1);
+    seasonsForHook = [{ id: 's', name: 'موسم', from: '2026-06-01', daysPerWeek: 1 }];
+    view.rerender(
+      <ToastProvider>
+        <StudentsScreen />
+      </ToastProvider>,
+    );
+    expect(screen.getAllByTitle('المركز 1 في الحضور')).toHaveLength(2);
+    seasonsForHook = [];
+    view.rerender(
+      <ToastProvider>
+        <StudentsScreen />
+      </ToastProvider>,
+    );
+    expect(screen.getAllByTitle('المركز 1 في الحضور')).toHaveLength(1);
+  });
+
   it('renders every student with their session count', () => {
     renderScreen();
     expect(screen.getByText('زيد احمد')).toBeInTheDocument();
@@ -129,8 +162,8 @@ describe('StudentsScreen — add student', () => {
     await userEvent.type(nameInput, 'طالب جديد');
     await userEvent.click(screen.getByRole('button', { name: 'حفظ' }));
 
-    await waitFor(() => expect(saveStudentMock).toHaveBeenCalledTimes(1));
-    const savedArg = saveStudentMock.mock.calls[0][2];
+    await waitFor(() => expect(createStudentMock).toHaveBeenCalledTimes(1));
+    const savedArg = createStudentMock.mock.calls[0][2];
     expect(savedArg.name).toBe('طالب جديد');
     expect(savedArg.parentToken).toBeTruthy(); // a new token was minted
   });
@@ -144,8 +177,8 @@ describe('StudentsScreen — add student', () => {
     await userEvent.type(dateInput, '2026-07-01');
     await userEvent.click(screen.getByRole('button', { name: 'حفظ' }));
 
-    await waitFor(() => expect(saveStudentMock).toHaveBeenCalledTimes(1));
-    expect(saveStudentMock.mock.calls[0][2].joinDate).toBe('2026-07-01');
+    await waitFor(() => expect(createStudentMock).toHaveBeenCalledTimes(1));
+    expect(createStudentMock.mock.calls[0][2].joinDate).toBe('2026-07-01');
   });
 
   it('pre-fills the join date when editing an existing student', async () => {
@@ -155,12 +188,12 @@ describe('StudentsScreen — add student', () => {
     expect(dateInput.value).toBe('2026-01-15');
   });
 
-  it('rejects an empty name without calling saveStudent', async () => {
+  it('rejects an empty name without calling createStudent', async () => {
     renderScreen();
     await userEvent.click(screen.getByRole('button', { name: 'إضافة طالب جديد' }));
     await userEvent.click(screen.getByRole('button', { name: 'حفظ' }));
     expect(screen.getByText('الاسم مطلوب')).toBeInTheDocument();
-    expect(saveStudentMock).not.toHaveBeenCalled();
+    expect(createStudentMock).not.toHaveBeenCalled();
   });
 
   it('rejects a duplicate name (excluding the student being edited)', async () => {
@@ -169,7 +202,7 @@ describe('StudentsScreen — add student', () => {
     await userEvent.type(screen.getByPlaceholderText('اسم الطالب'), 'زيد احمد');
     await userEvent.click(screen.getByRole('button', { name: 'حفظ' }));
     expect(screen.getByText('الاسم موجود بالفعل')).toBeInTheDocument();
-    expect(saveStudentMock).not.toHaveBeenCalled();
+    expect(createStudentMock).not.toHaveBeenCalled();
   });
 });
 
@@ -184,9 +217,112 @@ describe('StudentsScreen — edit student', () => {
     expect(nameInput.value).toBe('زيد احمد');
 
     await userEvent.click(screen.getByRole('button', { name: 'حفظ' }));
-    await waitFor(() => expect(saveStudentMock).toHaveBeenCalledTimes(1));
-    const savedArg = saveStudentMock.mock.calls[0][2];
-    expect(savedArg.id).toBe('s_1');
+    await waitFor(() => expect(updateStudentMock).toHaveBeenCalledTimes(1));
+    const [, , original, profile] = updateStudentMock.mock.calls[0];
+    expect(original).toEqual(students[0]);
+    expect(profile).not.toHaveProperty('parentToken');
+    expect(createStudentMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('StudentModal — simultaneous edits', () => {
+  const button = (name: string) => screen.getByRole('button', { name });
+  const field = () => screen.getByPlaceholderText('اسم الطالب');
+
+  function openDraft() {
+    const view = renderScreen();
+    const row = screen.getByText(students[0].name).closest('.rounded-2xl') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'تعديل' }));
+    fireEvent.input(field(), { target: { value: 'زيد محمد' } });
+    return view;
+  }
+
+  it('keeps an old draft after deletion but never recreates the student or republishes the link', async () => {
+    updateStudentMock.mockRejectedValueOnce(new WriteConflictError('missing'));
+    const view = openDraft();
+    studentsForHook = [students[1]];
+    view.rerender(
+      <ToastProvider>
+        <StudentsScreen />
+      </ToastProvider>,
+    );
+    fireEvent.click(button('حفظ'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('ملف الطالب اتحذف');
+    expect(field()).toHaveValue('زيد محمد');
+    expect(updateStudentMock.mock.calls[0][2]).toEqual(students[0]);
+    expect(createStudentMock).not.toHaveBeenCalled();
+    expect(restoreStudentMock).not.toHaveBeenCalled();
+    expect(republishMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'حفظ' })).toBeNull();
+  });
+
+  it('requires explicit confirmation to discard a draft, then edits the new baseline', async () => {
+    const latest = { ...students[0], revision: 2, name: 'زيد أحمد علي' };
+    updateStudentMock.mockRejectedValueOnce(new WriteConflictError('changed'));
+    const committed = { ...latest, name: 'زيد أحمد علي عمر', revision: 3 };
+    updateStudentMock.mockResolvedValueOnce(committed);
+    reloadMock.mockResolvedValueOnce(latest);
+    openDraft();
+    fireEvent.click(button('حفظ'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('بيانات الطالب اتغيّرت');
+    expect(republishMock).not.toHaveBeenCalled();
+    fireEvent.click(button('تحميل آخر نسخة'));
+    fireEvent.click(button('احتفظ بتعديلاتي'));
+    expect(reloadMock).not.toHaveBeenCalled();
+    expect(field()).toHaveValue('زيد محمد');
+    fireEvent.click(button('تحميل آخر نسخة'));
+    fireEvent.click(button('استبدل التعديلات'));
+    await waitFor(() => expect(field()).toHaveValue(latest.name));
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.input(field(), { target: { value: 'زيد أحمد علي عمر' } });
+    fireEvent.click(button('حفظ'));
+    await waitFor(() => expect(republishMock).toHaveBeenCalledOnce());
+    expect(republishMock.mock.calls[0][2]).toEqual({ student: committed });
+    expect(updateStudentMock.mock.calls[1][2]).toEqual(latest);
+    expect(updateStudentMock.mock.calls[1][3].name).toBe('زيد أحمد علي عمر');
+  });
+
+  it('keeps the draft when an explicit reload cannot reach the server', async () => {
+    updateStudentMock.mockRejectedValueOnce(new WriteConflictError('changed'));
+    reloadMock.mockRejectedValueOnce(new Error('offline'));
+    openDraft();
+    fireEvent.click(button('حفظ'));
+    await screen.findByRole('alert');
+    fireEvent.click(button('تحميل آخر نسخة'));
+    fireEvent.click(button('استبدل التعديلات'));
+    await screen.findByText(/تعذّر تحميل البيانات/);
+    expect(field()).toHaveValue('زيد محمد');
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(republishMock).not.toHaveBeenCalled();
+  });
+
+  it('queues one creation on a double tap and republishes only after acknowledgement', async () => {
+    vi.useFakeTimers();
+    try {
+      let finish!: () => void;
+      createStudentMock.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      );
+      renderScreen();
+      fireEvent.click(button('إضافة طالب جديد'));
+      fireEvent.input(field(), { target: { value: 'محمود' } });
+      const save = button('حفظ');
+      fireEvent.click(save);
+      fireEvent.click(save);
+      expect(createStudentMock).toHaveBeenCalledOnce();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(8000);
+      });
+      expect(screen.queryByPlaceholderText('اسم الطالب')).toBeNull();
+      expect(screen.getByText(/انتظار المزامنة/)).toBeInTheDocument();
+      expect(republishMock).not.toHaveBeenCalled();
+      await act(async () => finish());
+      expect(republishMock).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -216,8 +352,9 @@ describe('StudentsScreen — delete with undo', () => {
 
     expect(screen.getByText('محمد علي')).toBeInTheDocument();
     // Same id back, so their records and parent link re-attach.
-    await waitFor(() => expect(saveStudentMock).toHaveBeenCalledTimes(1));
-    expect(saveStudentMock.mock.calls[0][2].id).toBe('s_2');
+    await waitFor(() => expect(restoreStudentMock).toHaveBeenCalledTimes(1));
+    expect(restoreStudentMock.mock.calls[0][2]).toEqual(students[1]);
+    expect(createStudentMock).not.toHaveBeenCalled();
   });
 
   // The browser's confirm() is unstyled, blocks the page and reads as a system
@@ -252,7 +389,7 @@ describe('StudentsScreen — copy link', () => {
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1));
     const copiedUrl = (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(copiedUrl).toContain('child.html?t=');
-    expect(updateStudentMock).not.toHaveBeenCalled(); // s_1 already had a token — no mint needed
+    expect(ensureTokenMock).not.toHaveBeenCalled(); // s_1 already had a token — no mint needed
   });
 
   it('mints and persists a new token for a student without one', async () => {
@@ -260,9 +397,11 @@ describe('StudentsScreen — copy link', () => {
     const row = screen.getByText('محمد علي').closest('.rounded-2xl') as HTMLElement; // s_2 has no parentToken
     await userEvent.click(within(row).getByRole('button', { name: 'نسخ رابط المتابعة' }));
 
-    await waitFor(() => expect(updateStudentMock).toHaveBeenCalledTimes(1));
-    const patch = updateStudentMock.mock.calls[0][3];
-    expect(patch.parentToken).toBeTruthy();
+    await waitFor(() => expect(ensureTokenMock).toHaveBeenCalledWith('altayseer', 'main', 's_2'));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+      expect.stringContaining('?t=WINNING_TOKEN'),
+    );
+    expect(updateStudentMock).not.toHaveBeenCalled();
   });
 });
 
@@ -303,7 +442,7 @@ describe('StudentsScreen — duplicate names', () => {
     await userEvent.click(screen.getByRole('button', { name: 'إضافة طالب جديد' }));
     await userEvent.type(screen.getByPlaceholderText('اسم الطالب'), 'زيد أحمد');
     await userEvent.click(screen.getByRole('button', { name: 'حفظ' }));
-    expect(saveStudentMock).not.toHaveBeenCalled();
+    expect(createStudentMock).not.toHaveBeenCalled();
     // Naming the stored spelling — otherwise the warning looks wrong to
     // someone reading a list that appears not to contain it.
     expect(screen.getByText(/مسجّل باسم "زيد احمد"/)).toBeInTheDocument();
@@ -314,7 +453,7 @@ describe('StudentsScreen — duplicate names', () => {
     await userEvent.click(screen.getByRole('button', { name: 'إضافة طالب جديد' }));
     await userEvent.type(screen.getByPlaceholderText('اسم الطالب'), 'زيد   احمد');
     await userEvent.click(screen.getByRole('button', { name: 'حفظ' }));
-    expect(saveStudentMock).not.toHaveBeenCalled();
+    expect(createStudentMock).not.toHaveBeenCalled();
   });
 
   it('still allows a genuinely new name', async () => {
@@ -322,7 +461,7 @@ describe('StudentsScreen — duplicate names', () => {
     await userEvent.click(screen.getByRole('button', { name: 'إضافة طالب جديد' }));
     await userEvent.type(screen.getByPlaceholderText('اسم الطالب'), 'سعيد منصور');
     await userEvent.click(screen.getByRole('button', { name: 'حفظ' }));
-    await waitFor(() => expect(saveStudentMock).toHaveBeenCalled());
+    await waitFor(() => expect(createStudentMock).toHaveBeenCalled());
   });
 });
 
@@ -362,7 +501,7 @@ describe('StudentModal — discarding unsaved work', () => {
     await userEvent.click(document.querySelector('.fixed.inset-0.z-40') as HTMLElement);
     await userEvent.click(screen.getByRole('button', { name: 'اقفل وامسح' }));
     expect(screen.queryByPlaceholderText('اسم الطالب')).not.toBeInTheDocument();
-    expect(saveStudentMock).not.toHaveBeenCalled();
+    expect(createStudentMock).not.toHaveBeenCalled();
   });
 
   it('warns on an edit that changed a field other than the name', async () => {
@@ -439,7 +578,7 @@ describe('StudentModal — validation', () => {
     await openAdd();
     await userEvent.type(screen.getByPlaceholderText('مثلاً 10'), '999');
     await userEvent.click(screen.getByRole('button', { name: 'حفظ' }));
-    expect(saveStudentMock).not.toHaveBeenCalled();
+    expect(createStudentMock).not.toHaveBeenCalled();
     expect(screen.getByText(/السن لازم يكون بين/)).toBeInTheDocument();
   });
 
@@ -447,7 +586,7 @@ describe('StudentModal — validation', () => {
     await openAdd();
     await userEvent.type(screen.getAllByPlaceholderText('01XXXXXXXXX')[0], '0100');
     await userEvent.click(screen.getByRole('button', { name: 'حفظ' }));
-    expect(saveStudentMock).not.toHaveBeenCalled();
+    expect(createStudentMock).not.toHaveBeenCalled();
     expect(screen.getByText(/الرقم قصير/)).toBeInTheDocument();
   });
 
@@ -455,14 +594,14 @@ describe('StudentModal — validation', () => {
     await openAdd();
     await userEvent.type(screen.getAllByPlaceholderText('01XXXXXXXXX')[0], '٠١٠١٢٣٤٥٦٧٨');
     await userEvent.click(screen.getByRole('button', { name: 'حفظ' }));
-    await waitFor(() => expect(saveStudentMock).toHaveBeenCalled());
+    await waitFor(() => expect(createStudentMock).toHaveBeenCalled());
   });
 
   it('gives the new student the same id shape as the rest of the data', async () => {
     await openAdd();
     await userEvent.click(screen.getByRole('button', { name: 'حفظ' }));
-    await waitFor(() => expect(saveStudentMock).toHaveBeenCalled());
-    expect((saveStudentMock.mock.calls[0][2] as { id: string }).id).toMatch(/^s_\d+_/);
+    await waitFor(() => expect(createStudentMock).toHaveBeenCalled());
+    expect((createStudentMock.mock.calls[0][2] as { id: string }).id).toMatch(/^s_\d+_/);
   });
 
   it('closes on Escape when nothing was typed', async () => {
@@ -488,8 +627,8 @@ describe('StudentModal — phone storage', () => {
     await userEvent.type(screen.getAllByPlaceholderText('01XXXXXXXXX')[1], ' 0111 765 4321 ');
     await userEvent.click(screen.getByRole('button', { name: 'حفظ' }));
 
-    await waitFor(() => expect(saveStudentMock).toHaveBeenCalled());
-    const saved = saveStudentMock.mock.calls[0][2] as {
+    await waitFor(() => expect(createStudentMock).toHaveBeenCalled());
+    const saved = createStudentMock.mock.calls[0][2] as {
       phonePrimary: string;
       phoneSecondary: string;
     };

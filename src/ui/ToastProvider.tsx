@@ -57,7 +57,7 @@ export function ToastProvider({ children }: { children: ComponentChildren }) {
       {toast && (
         <div
           class={
-            'fixed bottom-24 left-1/2 -translate-x-1/2 z-50 rounded-full px-5 py-3 text-[13.5px] font-semibold shadow-lg flex items-center gap-3 whitespace-nowrap ' +
+            'fixed bottom-24 left-1/2 -translate-x-1/2 z-50 w-max max-w-[94vw] rounded-3xl px-5 py-3 text-[13.5px] font-semibold shadow-lg flex items-center gap-3 ' +
             (toast.isError ? 'bg-red-600 text-white' : 'bg-ink-dark text-parchment')
           }
           style={{ pointerEvents: toast.undo ? 'auto' : 'none' }}
@@ -66,7 +66,7 @@ export function ToastProvider({ children }: { children: ComponentChildren }) {
           <span>{toast.message}</span>
           {toast.undo && (
             <button
-              class="font-bold underline underline-offset-2"
+              class="shrink-0 font-bold underline underline-offset-2"
               style={{ pointerEvents: 'auto' }}
               onClick={() => {
                 toast.undo?.();

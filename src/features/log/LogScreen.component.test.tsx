@@ -43,9 +43,13 @@ const records: SessionRecord[] = [
 ];
 
 let hasMoreValue = true;
+let liveHistory: SessionRecord[] | undefined;
+vi.mock('../../hooks/useAllRecords', () => ({
+  useAllRecords: () => ({ records: liveHistory ?? [], loaded: !!liveHistory }),
+}));
 const loadMoreMock = vi.fn();
 const deleteRecordMock = vi.fn().mockResolvedValue(undefined);
-const saveRecordMock = vi.fn().mockResolvedValue(undefined);
+const restoreRecordMock = vi.fn().mockResolvedValue(undefined);
 
 // Server-side search fetches every matching student's full history. The mock
 // returns the fixture records filtered by studentId, simulating Firestore.
@@ -77,7 +81,7 @@ vi.mock('../../hooks/useStudents', () => ({
 }));
 vi.mock('../../data/records.repo', () => ({
   deleteRecord: (...args: unknown[]) => deleteRecordMock(...args),
-  saveRecord: (...args: unknown[]) => saveRecordMock(...args),
+  restoreRecord: (...args: unknown[]) => restoreRecordMock(...args),
   getAllRecordsForStudent: (m: string, h: string, id: string) =>
     getAllRecordsForStudentMock(m, h, id),
 }));
@@ -97,6 +101,7 @@ function renderScreen(props: { onEditRecord?: (r: SessionRecord) => void } = {})
 
 beforeEach(() => {
   vi.clearAllMocks();
+  liveHistory = undefined;
   hasMoreValue = true;
   vi.stubGlobal(
     'confirm',
@@ -142,6 +147,30 @@ describe('LogScreen — rendering', () => {
 });
 
 describe('LogScreen — search', () => {
+  it('reopens the latest search result after an edit elsewhere and removes deleted rows', async () => {
+    const onEditRecord = vi.fn();
+    const tree = () => (
+      <ToastProvider>
+        <LogScreen onEditRecord={onEditRecord} />
+      </ToastProvider>
+    );
+    liveHistory = records;
+    const view = render(tree());
+    await userEvent.type(screen.getByPlaceholderText('ابحث باسم الطالب…'), 'احمد');
+    expect(screen.queryByText('محمد علي')).toBeNull();
+    const changed = { ...records[0], revision: 2, note: 'آخر تعديل' };
+    liveHistory = [changed, records[1]];
+    view.rerender(tree());
+    expect(screen.getByText(/آخر تعديل/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'تعديل زيد احمد' }));
+    expect(onEditRecord).toHaveBeenCalledWith(changed);
+    liveHistory = [records[1]];
+    view.rerender(tree());
+    expect(screen.getByText(/لا يوجد نتائج/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'تعديل زيد احمد' })).toBeNull();
+    expect(getAllRecordsForStudentMock).not.toHaveBeenCalled();
+  });
+
   it('fetches and shows every matching student (server-side, not loaded-only)', async () => {
     renderScreen();
     await userEvent.type(screen.getByPlaceholderText('ابحث باسم الطالب…'), 'احمد');
@@ -312,7 +341,7 @@ describe('LogScreen — delete with undo', () => {
 
     expect(screen.queryByText('محمد علي')).not.toBeInTheDocument();
     await waitFor(() => expect(deleteRecordMock).toHaveBeenCalledTimes(1));
-    expect(deleteRecordMock.mock.calls[0][2]).toBe('r2');
+    expect(deleteRecordMock.mock.calls[0][2]).toEqual(records[1]);
     expect(await screen.findByText(/تم حذف حضور محمد علي/)).toBeInTheDocument();
   });
 
@@ -321,9 +350,8 @@ describe('LogScreen — delete with undo', () => {
     await deleteRow('محمد علي');
     await userEvent.click(await screen.findByRole('button', { name: 'تراجع' }));
 
-    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
-    // Byte-identical restore: same id, so the session slots back into place.
-    expect((saveRecordMock.mock.calls[0][2] as SessionRecord).id).toBe('r2');
+    await waitFor(() => expect(restoreRecordMock).toHaveBeenCalledTimes(1));
+    expect(restoreRecordMock.mock.calls[0][2]).toEqual(records[1]);
     expect(screen.getByText('محمد علي')).toBeInTheDocument();
   });
 

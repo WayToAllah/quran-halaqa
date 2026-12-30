@@ -4,8 +4,6 @@ import {
   setDoc,
   runTransaction,
   writeBatch,
-  updateDoc,
-  deleteDoc,
   onSnapshot,
   query,
   where,
@@ -18,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { recordConverter } from './converters';
+import { assertUnchanged, nextRevision, WriteConflictError } from './writeConflict';
 import { assignmentPairSignature, extractAssignedSuras } from '../domain/record';
 import { genId } from '../domain/ids';
 import { getStudentName } from '../domain/students';
@@ -198,14 +197,19 @@ export async function saveGroupAttendance(
   const batch = writeBatch(db);
   for (const student of students) {
     const id = `${attendancePrefix}${date}_${student.id}`;
-    batch.set(recordDocRef(mosqueId, halaqaId, id), {
-      id,
-      studentId: student.id,
-      student: getStudentName(student),
-      date,
-      attendance_only: true,
-      note: '',
-    });
+    // A delayed check-in must not erase the revision of a restored slot.
+    batch.set(
+      recordDocRef(mosqueId, halaqaId, id),
+      {
+        id,
+        studentId: student.id,
+        student: getStudentName(student),
+        date,
+        attendance_only: true,
+        note: '',
+      },
+      { merge: true },
+    );
   }
   await batch.commit();
 }
@@ -224,85 +228,125 @@ class AssignmentConflictError extends Error {
   }
 }
 
+/** The exact rows committed by Firestore, including a possible correction
+ * and the replacement of a group check-in by a full session. */
+export interface RecordCommit {
+  records: SessionRecord[];
+  removed?: SessionRecord;
+}
+
+/** Pass the untouched snapshot opened by the editor as originalRecord,
+ * including when turning an attendance check-in into a graded session.
+ * A plain new session with a freshly generated id stays available offline. */
 export async function saveRecord(
   mosqueId: string,
   halaqaId: string,
   record: SessionRecord,
   correction?: SessionRecord | null,
   originalPrevious?: SessionRecord | null,
-): Promise<void> {
+  originalRecord?: SessionRecord | null,
+): Promise<RecordCommit> {
   const ref = recordDocRef(mosqueId, halaqaId, record.id);
-  // Keep graded sessions outside the group slot. Generate the destination once
-  // so a transaction retry stages the same promotion.
   const promote = record.id.startsWith(attendancePrefix) && !record.attendance_only;
-  if (!correction && !promote) return setDoc(ref, record);
-  const destinationId = promote ? genId('r') : record.id;
-  const destination = promote ? recordDocRef(mosqueId, halaqaId, destinationId) : ref;
-  function stageSession(writer: {
-    delete(ref: typeof destination): void;
-    set(ref: typeof destination, data: SessionRecord): void;
-  }) {
-    if (promote) writer.delete(ref);
-    writer.set(destination, { ...record, id: destinationId });
+  if (promote && !originalRecord?.attendance_only) {
+    throw new WriteConflictError('changed');
   }
-
-  if (!correction) {
-    const batch = writeBatch(db);
-    stageSession(batch);
-    return batch.commit();
+  if (originalRecord && originalRecord.id !== record.id) {
+    throw new WriteConflictError('changed');
+  }
+  if (!originalRecord && !correction) {
+    await setDoc(ref, record);
+    return { records: [record] };
   }
 
   if (
-    !originalPrevious ||
-    !correction.id ||
-    correction.id === record.id ||
-    record.gradedRecordId !== correction.id ||
-    originalPrevious.id !== correction.id ||
-    !record.studentId ||
-    correction.studentId !== record.studentId ||
-    originalPrevious.studentId !== record.studentId ||
-    !correction.date ||
-    originalPrevious.date !== correction.date ||
-    correction.date > record.date ||
-    originalPrevious.attendance_only ||
-    correction.attendance_only ||
-    record.attendance_only
+    correction &&
+    (!originalPrevious ||
+      !correction.id ||
+      correction.id === record.id ||
+      record.gradedRecordId !== correction.id ||
+      originalPrevious.id !== correction.id ||
+      !record.studentId ||
+      correction.studentId !== record.studentId ||
+      originalPrevious.studentId !== record.studentId ||
+      !correction.date ||
+      originalPrevious.date !== correction.date ||
+      correction.date > record.date ||
+      originalPrevious.attendance_only ||
+      correction.attendance_only ||
+      record.attendance_only)
   ) {
     throw new AssignmentConflictError();
   }
 
-  const source = recordDocRef(mosqueId, halaqaId, correction.id);
-  const baseline = assignments(originalPrevious);
-  // Only corrections require an online read. Firestore reruns this comparison
-  // if another teacher edits the source before our commit.
-  await runTransaction(db, async (tx) => {
-    const current = (await tx.get(source)).data();
-    if (
-      !current ||
-      current.attendance_only ||
-      current.studentId !== record.studentId ||
-      current.date !== correction.date ||
-      assignments(current) !== baseline
-    ) {
-      throw new AssignmentConflictError();
+  // Keep graded sessions outside the group slot. Generate the destination once
+  // so a transaction retry stages the same promotion.
+  const destinationId = promote ? genId('r') : record.id;
+  const destination = promote ? recordDocRef(mosqueId, halaqaId, destinationId) : ref;
+  // Read both snapshots before staging any writes. Firestore reruns these
+  // checks if another teacher changes either document before the commit.
+  return runTransaction(db, async (tx) => {
+    const records: SessionRecord[] = [];
+    if (originalRecord) {
+      assertUnchanged(originalRecord, (await tx.get(ref)).data());
     }
-    tx.update(source, {
-      newLoh: correction.newLoh ?? [],
-      newMadi: correction.newMadi ?? [],
-    });
-    stageSession(tx);
+    if ((!originalRecord || promote) && (await tx.get(destination)).data()) {
+      throw new WriteConflictError('exists');
+    }
+    if (correction && originalPrevious) {
+      const source = recordDocRef(mosqueId, halaqaId, correction.id);
+      const current = (await tx.get(source)).data();
+      // An unrelated note or grade can change while we correct an assignment.
+      // Preserve those fields and advance from the latest revision.
+      if (
+        !current ||
+        current.attendance_only ||
+        current.studentId !== record.studentId ||
+        current.date !== correction.date ||
+        assignments(current) !== assignments(originalPrevious)
+      ) {
+        throw new AssignmentConflictError();
+      }
+      const patch = {
+        newLoh: correction.newLoh ?? [],
+        newMadi: correction.newMadi ?? [],
+        revision: nextRevision(current),
+      };
+      tx.update(source, patch);
+      records.push({ ...current, ...patch });
+    }
+    if (promote) tx.delete(ref);
+    const saved = originalRecord
+      ? { ...record, id: destinationId, revision: nextRevision(originalRecord) }
+      : record;
+    tx.set(destination, saved);
+    records.push(saved);
+    return promote ? { records, removed: originalRecord! } : { records };
   });
 }
 
-export function updateRecord(
+export function deleteRecord(
   mosqueId: string,
   halaqaId: string,
-  recordId: string,
-  patch: Partial<SessionRecord>,
+  expected: SessionRecord,
 ): Promise<void> {
-  return updateDoc(recordDocRef(mosqueId, halaqaId, recordId), patch);
+  const ref = recordDocRef(mosqueId, halaqaId, expected.id);
+  return runTransaction(db, async (tx) => {
+    assertUnchanged(expected, (await tx.get(ref)).data());
+    tx.delete(ref);
+  });
 }
 
-export function deleteRecord(mosqueId: string, halaqaId: string, recordId: string): Promise<void> {
-  return deleteDoc(recordDocRef(mosqueId, halaqaId, recordId));
+export function restoreRecord(
+  mosqueId: string,
+  halaqaId: string,
+  deleted: SessionRecord,
+): Promise<SessionRecord> {
+  const ref = recordDocRef(mosqueId, halaqaId, deleted.id);
+  return runTransaction(db, async (tx) => {
+    if ((await tx.get(ref)).data()) throw new WriteConflictError('exists');
+    const restored = { ...deleted, revision: nextRevision(deleted) };
+    tx.set(ref, restored);
+    return restored;
+  });
 }

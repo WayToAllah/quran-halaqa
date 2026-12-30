@@ -27,7 +27,10 @@ vi.mock('../../hooks/useAllRecords', () => ({
   },
 }));
 vi.mock('../../data/students.repo', () => ({
-  saveStudent: vi.fn(),
+  createStudent: vi.fn(),
+  restoreStudent: vi.fn(),
+  ensureParentToken: vi.fn(),
+  getStudentFromServer: vi.fn(),
   updateStudent: vi.fn(),
   deleteStudent: vi.fn(),
 }));

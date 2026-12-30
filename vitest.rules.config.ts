@@ -8,7 +8,11 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['firestore.rules.test.ts'],
+    include: ['firestore.rules.test.ts', 'firestore.concurrency.test.ts'],
+    // The two suites share one local project and clear it between cases.
+    fileParallelism: false,
+    // A cold emulator can need more than 10s to compile the rules.
+    hookTimeout: 30000,
     testTimeout: 20000,
   },
 });

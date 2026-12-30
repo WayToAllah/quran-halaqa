@@ -60,6 +60,41 @@ describe('republishPublicStatsFor read source', () => {
     expect(setPublicStatsMock.mock.calls[0][0]).toBe('T1'); // s_1's token
   });
 
+  it('publishes a restored profile even before the listener sees it', async () => {
+    const restored = { ...students[0], name: 'زيد أحمد', revision: 4 };
+    getCachedSnapshotMock.mockReturnValue({ students: [], records });
+    await republishPublicStatsFor(TENANT, [restored.id], { student: restored });
+    expect(setPublicStatsMock).toHaveBeenCalledWith(
+      'T1',
+      expect.objectContaining({ name: restored.name }),
+      restored,
+    );
+    expect(getAllStudentsMock).not.toHaveBeenCalled();
+  });
+
+  it('includes a promoted check-in once without mutating the live cache', async () => {
+    const checkIn = { ...records[0], attendance_only: true };
+    const snapshot = { students, records: [checkIn] };
+    getCachedSnapshotMock.mockReturnValue(snapshot);
+    await republishPublicStatsFor(TENANT, ['s_1'], {
+      removed: checkIn,
+      records: [{ ...records[0], id: 'new', revision: 1 }],
+    });
+    expect(setPublicStatsMock.mock.calls[0][1]).toMatchObject({ sessionsCount: 1, uniqueDays: 1 });
+    expect(snapshot.records).toEqual([checkIn]);
+    expect(getAllRecordsMock).not.toHaveBeenCalled();
+  });
+
+  it('applies a committed deletion unless the cache already holds a newer restoration', async () => {
+    getCachedSnapshotMock.mockReturnValue({ students, records });
+    await republishPublicStatsFor(TENANT, ['s_1'], { removed: records[0] });
+    expect(setPublicStatsMock.mock.calls[0][1]).toMatchObject({ uniqueDays: 1 });
+    const restored = { ...records[0], revision: 1 };
+    getCachedSnapshotMock.mockReturnValue({ students, records: [restored, records[1]] });
+    await republishPublicStatsFor(TENANT, ['s_1'], { removed: records[0] });
+    expect(setPublicStatsMock.mock.calls[1][1]).toMatchObject({ uniqueDays: 2 });
+  });
+
   it('falls back to one-shot fetch when the cache is cold', async () => {
     getCachedSnapshotMock.mockReturnValue(null);
     getAllStudentsMock.mockResolvedValue(students);

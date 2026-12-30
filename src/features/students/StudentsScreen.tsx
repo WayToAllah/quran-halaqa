@@ -4,8 +4,8 @@ import { useAllRecords } from '../../hooks/useAllRecords';
 import { useUndoableDelete } from '../../hooks/useUndoableDelete';
 import {
   deleteStudent as deleteStudentDoc,
-  updateStudent,
-  saveStudent,
+  ensureParentToken,
+  restoreStudent,
 } from '../../data/students.repo';
 import { normAr, toArabicDigits } from '../../domain/text';
 import { getStudentName, recordsForStudent, sortStudentsByName } from '../../domain/students';
@@ -14,7 +14,7 @@ import {
   ATTENDANCE_BADGE_THRESHOLD,
   rankBadgeEmoji,
 } from '../../domain/attendance';
-import { genParentToken } from '../../domain/ids';
+import { policyFromSeasons } from '../../domain/attendancePolicy';
 import { useToast } from '../../ui/ToastProvider';
 import { useTenant } from '../tenant/TenantContext';
 import { republishPublicStatsFor } from '../../data/publishStats';
@@ -51,12 +51,12 @@ export function StudentsScreen() {
   const { students, loaded: studentsLoaded } = useStudents(mosqueId, halaqaId);
   const { records, loaded: recordsLoaded } = useAllRecords(mosqueId, halaqaId);
   const { seasons } = useSeasons(mosqueId, halaqaId);
+  const today = localDateStr();
   const { showToast } = useToast();
 
   /** Whole roster (search ignored) with this season's numbers — the same ones
    * الإحصائيات shows by default. */
   async function exportStudents() {
-    const today = localDateStr();
     const roster = sortStudentsByName(students.filter((s) => !pendingDeleteIds.has(s.id)));
     const sheet = buildStudentsSheet(roster, records, seasons, today);
     await downloadXlsx(sheet, exportFileName(`الطلاب - ${sheet.title}`, today));
@@ -65,16 +65,22 @@ export function StudentsScreen() {
   const [query, setQuery] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
-  const { pendingIds: pendingDeleteIds, requestDelete } = useUndoableDelete();
+  const { pendingIds: pendingDeleteIds, requestDelete } = useUndoableDelete(students);
   const [pendingDeleteStudent, setPendingDeleteStudent] = useState<Student | null>(null);
 
   const topRanks = useMemo(() => {
     const map: Record<string, number> = {};
-    getAttendanceRanking(students, records, ATTENDANCE_BADGE_THRESHOLD).list.forEach((x) => {
+    getAttendanceRanking(
+      students,
+      records,
+      ATTENDANCE_BADGE_THRESHOLD,
+      policyFromSeasons(seasons),
+      today,
+    ).list.forEach((x) => {
       map[x.id] = x.rank;
     });
     return map;
-  }, [students, records]);
+  }, [students, records, seasons, today]);
 
   const visibleStudents = useMemo(() => {
     let list = students.filter((s) => !pendingDeleteIds.has(s.id));
@@ -96,11 +102,10 @@ export function StudentsScreen() {
   }
 
   async function handleCopyLink(s: Student) {
-    let token = s.parentToken;
-    if (!token) {
-      token = genParentToken();
+    let student = s;
+    if (!s.parentToken) {
       try {
-        await updateStudent(mosqueId, halaqaId, s.id, { parentToken: token });
+        student = await ensureParentToken(mosqueId, halaqaId, s.id);
       } catch (err) {
         console.error('failed to mint parentToken:', err);
         showToast('⚠️ تعذّر إنشاء رابط المتابعة', true);
@@ -111,8 +116,8 @@ export function StudentsScreen() {
     // never yet recorded has none, so the link used to lead to an error page —
     // publish before handing the URL over. Fire-and-forget like every other
     // republish: an offline setDoc would otherwise block the copy indefinitely.
-    void republishPublicStatsFor(tenant, [s.id]);
-    const url = `${CHILD_STATS_BASE_URL}?t=${token}`;
+    void republishPublicStatsFor(tenant, [s.id], { student });
+    const url = `${CHILD_STATS_BASE_URL}?t=${student.parentToken}`;
     try {
       await navigator.clipboard.writeText(url);
       showToast('✓ تم نسخ رابط المتابعة');
@@ -136,14 +141,14 @@ export function StudentsScreen() {
     requestDelete(
       s.id,
       `🗑 تم حذف ${getStudentName(s)}`,
-      async (id) => {
-        deleted = await deleteStudentDoc(mosqueId, halaqaId, id, s.parentToken);
+      async () => {
+        deleted = await deleteStudentDoc(mosqueId, halaqaId, s);
       },
       // Same id back, so the student's records and parent link re-attach —
       // including the projection the delete just removed.
       async () => {
-        await saveStudent(mosqueId, halaqaId, deleted);
-        void republishPublicStatsFor(tenant, [s.id]);
+        const student = await restoreStudent(mosqueId, halaqaId, deleted);
+        void republishPublicStatsFor(tenant, [s.id], { student });
       },
       (error) =>
         s.parentToken && (error as { code?: string })?.code === 'permission-denied'

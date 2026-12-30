@@ -4,10 +4,11 @@ import { buildLogSheet, exportFileName } from '../../domain/excelExport';
 import { downloadXlsx } from '../../data/excel';
 import { useMemo, useState } from 'preact/hooks';
 import { useRecentRecords } from '../../hooks/useRecentRecords';
+import { useAllRecords } from '../../hooks/useAllRecords';
 import { useRecordSearch } from '../../hooks/useRecordSearch';
 import { useStudents } from '../../hooks/useStudents';
 import { useUndoableDelete } from '../../hooks/useUndoableDelete';
-import { deleteRecord as deleteRecordDoc, saveRecord } from '../../data/records.repo';
+import { deleteRecord as deleteRecordDoc, restoreRecord } from '../../data/records.repo';
 import { republishPublicStatsFor } from '../../data/publishStats';
 import { displayStudentName } from '../../domain/students';
 import { hasScore, scoreName } from '../../domain/scoring';
@@ -252,16 +253,22 @@ interface LogScreenProps {
 export function LogScreen({ onEditRecord }: LogScreenProps = {}) {
   const tenant = useTenant();
   const { mosqueId, halaqaId } = tenant;
-  const { records, loaded, loadMore, loadingMore, hasMore } = useRecentRecords(mosqueId, halaqaId);
+  // Students and statistics already keep this halaqa's shared listener warm.
+  // A teacher reopening an older row after a conflict needs its live version.
+  const history = useAllRecords(mosqueId, halaqaId);
+  const live = history.loaded ? history.records : undefined;
+  const { records, loaded, loadMore, loadingMore, hasMore } = useRecentRecords(
+    mosqueId,
+    halaqaId,
+    live,
+  );
   const { students } = useStudents(mosqueId, halaqaId);
-  const { pendingIds, requestDelete } = useUndoableDelete();
   const { showToast } = useToast();
   const [query, setQuery] = useState('');
 
   const isSearching = query.trim().length > 0;
-  // When searching, results come from Firestore (every matching student's full
-  // history), not just the paginated slice already in memory.
-  const search = useRecordSearch(mosqueId, halaqaId, query, students);
+  const search = useRecordSearch(mosqueId, halaqaId, query, students, live);
+  const { pendingIds, requestDelete } = useUndoableDelete(isSearching ? search.results : records);
 
   const [filter, setFilter] = useState<LogFilter>('all');
 
@@ -298,17 +305,16 @@ export function LogScreen({ onEditRecord }: LogScreenProps = {}) {
     requestDelete(
       r.id,
       `🗑 تم حذف ${label}`,
-      async (id) => {
-        await deleteRecordDoc(mosqueId, halaqaId, id);
+      async () => {
+        await deleteRecordDoc(mosqueId, halaqaId, r);
         // Refresh the parent projection now that this session is gone.
-        if (r.studentId) void republishPublicStatsFor(tenant, [r.studentId]);
+        if (r.studentId) void republishPublicStatsFor(tenant, [r.studentId], { removed: r });
       },
       async () => {
-        // `r` is the full record as it was listed, so the restore is
-        // byte-identical under the same id — the session slots back into the
-        // chain exactly where it was.
-        await saveRecord(mosqueId, halaqaId, r);
-        if (r.studentId) void republishPublicStatsFor(tenant, [r.studentId]);
+        // Undo can only restore the original id if it is still vacant.
+        const restored = await restoreRecord(mosqueId, halaqaId, r);
+        if (r.studentId)
+          void republishPublicStatsFor(tenant, [r.studentId], { records: [restored] });
       },
     );
   }

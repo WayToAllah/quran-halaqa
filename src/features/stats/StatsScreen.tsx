@@ -379,8 +379,8 @@ export function StatsScreen() {
   // Recency is about real-world activity, not the selected month view, so this
   // always reads from the full (unfiltered) records regardless of monthFilter.
   const recentlyActive = useMemo(
-    () => countRecentlyActiveStudents(students, records, 30),
-    [students, records],
+    () => countRecentlyActiveStudents(students, records, 30, today),
+    [students, records, today],
   );
   const weeklyBuckets = useMemo(() => computeWeeklyBuckets(filteredRecords), [filteredRecords]);
   const scoreDist = useMemo(() => computeScoreDistribution(filteredRecords), [filteredRecords]);
@@ -460,7 +460,7 @@ export function StatsScreen() {
   const studentRows = useMemo(
     () =>
       computeStudentStatsRows(students, filteredRecords, summary.totalHalaqaDays, policy, today),
-    [students, filteredRecords, summary.totalHalaqaDays],
+    [students, filteredRecords, summary.totalHalaqaDays, policy, today],
   );
   const visibleRows = useMemo(() => {
     const q = search.trim();
@@ -475,7 +475,7 @@ export function StatsScreen() {
 
   const followUp = useMemo(
     () => computeFollowUpList(students, filteredRecords, ABSENCE_ALERT_STREAK, policy, today),
-    [students, filteredRecords],
+    [students, filteredRecords, policy, today],
   );
   const visibleFollowUp = followUpExpanded ? followUp : followUp.slice(0, PREVIEW_COUNT);
 
@@ -520,7 +520,7 @@ export function StatsScreen() {
 
   const cardData = useMemo(
     () => buildAttendanceCardData(students, filteredRecords, { periodLabel, policy }),
-    [students, filteredRecords, periodLabel],
+    [students, filteredRecords, periodLabel, policy, today],
   );
   const cardSvg = useMemo(() => buildAttendanceCardSvg(cardData), [cardData]);
 
@@ -537,6 +537,8 @@ export function StatsScreen() {
   useEffect(() => {
     if (!cardOpen) return;
     let live = true;
+    // A live policy change can invalidate the preview while it is open.
+    setCardPng(null);
     setCardBusy(true);
     const { width, height } = attendanceCardSize(cardData);
     svgToPngBlob(cardSvg, width, height)
@@ -1092,9 +1094,7 @@ export function StatsScreen() {
         )}
       >
         {followUp.length === 0 ? (
-          <div class="text-xs text-taupe text-center py-3">
-            كل الطلاب حضروا آخر {arabicPlural(ABSENCE_ALERT_STREAK, HALAQA_FORMS)} — ما شاء الله
-          </div>
+          <div class="text-xs text-taupe text-center py-3">لا يوجد طلاب يحتاجون متابعة حاليًا</div>
         ) : (
           <div class="space-y-2">
             {visibleFollowUp.map((x) => (
@@ -1107,7 +1107,9 @@ export function StatsScreen() {
                   <div class="text-xs text-taupe">
                     {x.neverAttended
                       ? 'لم يحضر ولا مرة'
-                      : `غاب آخر ${arabicPlural(x.absenceStreak, x.unit === 'week' ? WEEK_FORMS : HALAQA_FORMS)} · آخر حضور ${x.lastAttended}`}
+                      : x.unit === 'week'
+                        ? `لم يكمّل الحضور المطلوب آخر ${arabicPlural(x.absenceStreak, WEEK_FORMS)} · آخر حضور ${x.lastAttended}`
+                        : `غاب آخر ${arabicPlural(x.absenceStreak, HALAQA_FORMS)} · آخر حضور ${x.lastAttended}`}
                   </div>
                 </div>
                 <div

@@ -41,6 +41,40 @@ function attendCard(): string {
 }
 
 describe('StatsScreen — weekly attendance quota', () => {
+  it('updates the ranking, detail rows, follow-up and share card when only the quota changes', () => {
+    const season = { id: 'stu', name: 'دراسة 2027', from: '2026-09-26' };
+    g.__testSeasons = [season];
+    const view = render(<StatsScreen />);
+    const detail = () => screen.getByText('تفصيل الطلاب').closest('[data-card]');
+    const followUp = () => screen.getByText('⚠️ يحتاجون متابعة').closest('[data-card]');
+    const share = () => screen.getByRole('button', { name: /بطاقة نجوم الحضور/ });
+    expect(detail()).toHaveTextContent('٣٣٪');
+    expect(detail()).toHaveTextContent('٦٧٪');
+    expect(share()).toBeDisabled();
+
+    // Same season and dates. Its live settings can arrive after the records.
+    g.__testSeasons = [{ ...season, daysPerWeek: 1 }];
+    view.rerender(<StatsScreen />);
+    expect(attendCard().match(/١٠٠٪/g)).toHaveLength(2);
+    expect(detail()?.textContent?.match(/١٠٠٪/g)).toHaveLength(2);
+    expect(share()).toBeEnabled();
+    expect(followUp()).not.toHaveTextContent('زيد احمد');
+
+    // Zaid came once in each of two weeks, which is now below the quota.
+    g.__testSeasons = [{ ...season, daysPerWeek: 2 }];
+    view.rerender(<StatsScreen />);
+    expect(attendCard()).toContain('٥٠٪');
+    expect(detail()).toHaveTextContent('٥٠٪');
+    expect(followUp()).toHaveTextContent('زيد احمد');
+    expect(followUp()).toHaveTextContent('أسبوعين');
+
+    g.__testSeasons = [season];
+    view.rerender(<StatsScreen />);
+    expect(detail()).toHaveTextContent('٣٣٪');
+    expect(followUp()).not.toHaveTextContent('زيد احمد');
+    expect(share()).toBeDisabled();
+  });
+
   it('one day a week is 100%, and extra days show beside it', () => {
     g.__testSeasons = [{ id: 'stu', name: 'دراسة 2027', from: '2026-09-26', daysPerWeek: 1 }];
     render(<StatsScreen />);

@@ -69,6 +69,7 @@ export function WhatsAppModal({
           ) : (
             <div class="text-[11px] text-taupe mt-0.5">
               راجع ملخص الجلسة زيّ ما ولي الأمر هيشوفه. لسه مفيش حاجة اتحفظت.
+              {isEditing && <div>تحديث الجلسة يحتاج اتصال بالإنترنت للتحقق من آخر نسخة.</div>}
               {legacyStudent && (
                 <div class="text-sm font-semibold text-amber-800">
                   الجلسة القديمة دي من غير معرّف طالب. بالتحديث هتربطها بملف {legacyStudent}. اتأكد

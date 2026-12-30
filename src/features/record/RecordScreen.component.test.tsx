@@ -166,6 +166,30 @@ describe('RecordScreen — duplicate session detection', () => {
     // now editing the existing record, so the warning is gone
     expect(screen.queryByText(/مسجّل بالفعل/)).not.toBeInTheDocument();
   });
+
+  it('passes the original attendance slot separately when promoting it to a graded session', async () => {
+    const date = localDateStr();
+    const attendance = {
+      id: 'att_day_' + date + '_s_1',
+      studentId: 's_1',
+      date,
+      attendance_only: true,
+      revision: 3,
+    };
+    getRecordsByDateMock.mockResolvedValueOnce([attendance]);
+    renderScreen();
+    await selectStudent('زيد احمد');
+    fireEvent.click(await screen.findByRole('button', { name: 'فتح الجلسة الموجودة' }));
+    fireEvent.input(screen.getByPlaceholderText('أي ملاحظة عن أداء الطالب اليوم…'), {
+      target: { value: 'جلسة فردية' },
+    });
+    await saveAndConfirm();
+    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledOnce());
+    const [, , graded, , , opened] = saveRecordMock.mock.calls[0];
+    expect(graded).toMatchObject({ id: attendance.id, note: 'جلسة فردية' });
+    expect(graded.attendance_only).toBeFalsy();
+    expect(opened).toEqual(attendance);
+  });
 });
 
 describe('RecordScreen — previous session card', () => {

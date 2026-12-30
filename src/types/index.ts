@@ -7,6 +7,8 @@
 
 export interface Student {
   id: string;
+  /** Missing on existing documents until the first versioned write. */
+  revision?: number;
   name: string;
   age?: string;
   grade?: string;
@@ -100,6 +102,8 @@ export interface TajweedEval {
 
 export interface SessionRecord {
   id: string;
+  /** Missing on existing documents until the first versioned write. */
+  revision?: number;
   studentId?: string;
   /** Assignment this session assessed. Omitted on older sessions, which
    * infer the source by date. Null explicitly means there was no source. */

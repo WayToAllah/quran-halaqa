@@ -24,11 +24,11 @@ const students: Student[] = [
 ];
 const records: SessionRecord[] = [{ id: 'r1', studentId: 's_1', date: '2026-07-01' }];
 
-const saveStudentMock = vi.fn().mockResolvedValue(undefined);
-const updateStudentMock = vi.fn().mockResolvedValue(undefined);
-const deleteStudentMock = vi.fn(async (...args: unknown[]) =>
-  students.find((s) => s.id === args[2]),
-);
+const restored = { ...students[0], revision: 1 };
+const linked = { ...students[1], parentToken: 'T2', revision: 2 };
+const restoreStudentMock = vi.fn().mockResolvedValue(restored);
+const ensureParentTokenMock = vi.fn().mockResolvedValue(linked);
+const deleteStudentMock = vi.fn(async (...args: unknown[]) => args[2]);
 const republishMock = vi.fn().mockResolvedValue(undefined);
 
 vi.mock('../../hooks/useStudents', () => ({
@@ -38,8 +38,8 @@ vi.mock('../../hooks/useAllRecords', () => ({
   useAllRecords: () => ({ records, loaded: true }),
 }));
 vi.mock('../../data/students.repo', () => ({
-  saveStudent: (...a: unknown[]) => saveStudentMock(...a),
-  updateStudent: (...a: unknown[]) => updateStudentMock(...a),
+  restoreStudent: (...a: unknown[]) => restoreStudentMock(...a),
+  ensureParentToken: (...a: unknown[]) => ensureParentTokenMock(...a),
   deleteStudent: (...a: unknown[]) => deleteStudentMock(...a),
 }));
 vi.mock('../../data/publishStats', () => ({
@@ -86,8 +86,10 @@ describe('StudentsScreen — parent page stays in sync', () => {
       within(rowOf('محمد علي')).getByRole('button', { name: 'نسخ رابط المتابعة' }),
     );
 
-    await waitFor(() => expect(updateStudentMock).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(republishMock).toHaveBeenCalledWith(DEFAULT_TENANT, ['s_2']));
+    await waitFor(() => expect(ensureParentTokenMock).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(republishMock).toHaveBeenCalledWith(DEFAULT_TENANT, ['s_2'], { student: linked }),
+    );
   });
 
   it('removes the projection when a student is deleted', async () => {
@@ -98,12 +100,7 @@ describe('StudentsScreen — parent page stays in sync', () => {
     await waitFor(() => expect(deleteStudentMock).toHaveBeenCalledTimes(1));
     // Their token was already sent to a family; leaving the document behind
     // keeps an ex-student's name and scores world-readable indefinitely.
-    expect(deleteStudentMock).toHaveBeenCalledWith(
-      'altayseer',
-      'main',
-      's_1',
-      'EXISTING_TOKEN_123',
-    );
+    expect(deleteStudentMock).toHaveBeenCalledWith('altayseer', 'main', students[0]);
   });
 
   it('keeps the row and directs teachers to a manager on legacy permission denial', async () => {
@@ -122,8 +119,10 @@ describe('StudentsScreen — parent page stays in sync', () => {
     await userEvent.click(screen.getByRole('button', { name: 'احذف الطالب' }));
     await userEvent.click(await screen.findByText('تراجع'));
 
-    await waitFor(() => expect(saveStudentMock).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(republishMock).toHaveBeenCalledWith(DEFAULT_TENANT, ['s_1']));
+    await waitFor(() => expect(restoreStudentMock).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(republishMock).toHaveBeenCalledWith(DEFAULT_TENANT, ['s_1'], { student: restored }),
+    );
   });
 
   it('does not try to delete a projection for a student who never had a token', async () => {
@@ -132,6 +131,6 @@ describe('StudentsScreen — parent page stays in sync', () => {
     await userEvent.click(screen.getByRole('button', { name: 'احذف الطالب' }));
 
     await waitFor(() => expect(deleteStudentMock).toHaveBeenCalledTimes(1));
-    expect(deleteStudentMock).toHaveBeenCalledWith('altayseer', 'main', 's_2', undefined);
+    expect(deleteStudentMock).toHaveBeenCalledWith('altayseer', 'main', students[1]);
   });
 });

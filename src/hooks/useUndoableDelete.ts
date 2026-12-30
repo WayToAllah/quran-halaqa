@@ -1,4 +1,5 @@
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import { WriteConflictError } from '../data/writeConflict';
 import { useToast } from '../ui/ToastProvider';
 
 /**
@@ -16,13 +17,20 @@ import { useToast } from '../ui/ToastProvider';
  * indistinguishable from never having deleted: parent tracking links, the
  * record's place in the session chain and every id reference survive.
  */
-export function useUndoableDelete() {
+export function useUndoableDelete(items: readonly { id: string }[]) {
   const { showUndoToast, showToast } = useToast();
   /** Ids hidden from the list. Kept so the row disappears on the same frame as
    * the tap, without waiting for the round trip to Firestore. */
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
-  /** Undo already run for this id — guards a double tap on the toast. */
-  const undoneRef = useRef<Set<string>>(new Set());
+
+  // Optimistic hiding lasts until the data source reflects the removal.
+  // A restored student or a new check-in can reuse the exact same id.
+  useEffect(() => {
+    if (!pendingIds.size) return;
+    const visible = new Set(items.map((item) => item.id));
+    const remaining = new Set([...pendingIds].filter((id) => visible.has(id)));
+    if (remaining.size !== pendingIds.size) setPendingIds(remaining);
+  }, [items, pendingIds]);
 
   function hide(id: string) {
     setPendingIds((prev) => new Set(prev).add(id));
@@ -37,7 +45,7 @@ export function useUndoableDelete() {
 
   /**
    * @param performDelete commits the delete.
-   * @param restore puts the item back, byte-identical, under the same id.
+   * @param restore puts the deleted item back if the id is still vacant.
    */
   function requestDelete(
     id: string,
@@ -47,7 +55,6 @@ export function useUndoableDelete() {
     deleteErrorMessage?: (error: unknown) => string,
   ) {
     hide(id);
-    undoneRef.current.delete(id);
 
     void (async () => {
       try {
@@ -57,17 +64,34 @@ export function useUndoableDelete() {
         // Nothing was deleted, so the row must come back rather than sit
         // hidden behind a success toast that lied.
         unhide(id);
-        showToast(deleteErrorMessage?.(err) ?? '⚠️ فشل الحذف — تأكد من الإنترنت وحاول تاني', true);
+        if (err instanceof WriteConflictError) {
+          showToast(
+            err.reason === 'missing'
+              ? 'اتحذف بالفعل من جهاز تاني.'
+              : 'البيانات اتغيّرت. راجع آخر نسخة قبل الحذف.',
+            true,
+          );
+        } else {
+          showToast(
+            deleteErrorMessage?.(err) ?? '⚠️ فشل الحذف — تأكد من الإنترنت وحاول تاني',
+            true,
+          );
+        }
         return;
       }
 
+      let undone = false;
       showUndoToast(label, () => {
-        if (!restore || undoneRef.current.has(id)) return;
-        undoneRef.current.add(id);
+        if (!restore || undone) return;
+        undone = true;
         // Show it again straight away; a failed restore re-hides it below.
         unhide(id);
         void restore().catch((err) => {
           console.error('restore failed:', err);
+          if (err instanceof WriteConflictError && err.reason === 'exists') {
+            showToast('فيه نسخة موجودة بالفعل، احتفظنا بيها.', true);
+            return;
+          }
           hide(id);
           showToast('⚠️ فشل التراجع — الحذف اتم فعلاً', true);
         });

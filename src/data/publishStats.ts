@@ -6,7 +6,7 @@ import {
   sortedHalaqaDatesDesc,
 } from '../domain/attendance';
 import { setPublicStats } from './publicStats.repo';
-import { getAllRecords } from './records.repo';
+import { getAllRecords, type RecordCommit } from './records.repo';
 import { getAllStudents } from './students.repo';
 import { getCachedHalaqaSnapshot } from './halaqaCache';
 import { getSeasons } from './seasons.repo';
@@ -43,34 +43,42 @@ export function computeSharedStatsInputs(
   return { totalHalaqaDays, rankById, halaqaDatesDesc };
 }
 
-/**
- * Republish publicStats for the given student ids after a save/delete/bulk
- * write, so the parent page reflects the change.
- *
- * Read source, in order of preference:
- *   1. The shared halaqaCache, when warm (the app UI is mounted, so its live
- *      onSnapshot already holds the full students+records set — including the
- *      write that just triggered this call, thanks to Firestore latency
- *      compensation making a local mutation visible to onSnapshot before the
- *      setDoc/deleteDoc promise even resolves). This avoids full collection reads,
- *      which is the whole point: an individual save no longer re-reads the
- *      entire ~3000-doc halaqa.
- *   2. A one-shot getAllStudents+getAllRecords fallback, only when the cache is
- *      cold (e.g. a headless/script context with no mounted UI) — preserving the
- *      exact same behaviour as before this optimisation.
- *
- * Fire-and-forget: never awaited by the UI in a way that blocks the user, and
- * failures only warn (the projection self-heals on the next successful save).
- */
-export async function republishPublicStatsFor(tenant: Tenant, studentIds: string[]): Promise<void> {
+// A transaction can resolve before onSnapshot delivers its changes. Apply the
+// committed rows to a private copy for this report only. A newer revision in
+// the live data wins, e.g. if a deletion has already been undone.
+function withCommit<T extends { id: string; revision?: number }>(
+  cached: T[],
+  written: T[] = [],
+  removed?: T,
+): T[] {
+  if (!written.length && !removed) return cached;
+  const rows = new Map(cached.map((item) => [item.id, item]));
+  if (removed && (rows.get(removed.id)?.revision ?? 0) <= (removed.revision ?? 0)) {
+    rows.delete(removed.id);
+  }
+  for (const item of written) {
+    if ((rows.get(item.id)?.revision ?? 0) <= (item.revision ?? 0)) rows.set(item.id, item);
+  }
+  return [...rows.values()];
+}
+
+/** Reuse the shared live snapshot while mounted. Only a cold cache needs
+ * full reads. Publication is best-effort and never blocks the teacher. */
+export async function republishPublicStatsFor(
+  tenant: Tenant,
+  studentIds: string[],
+  commit: Partial<RecordCommit> & { student?: Student } = {},
+): Promise<void> {
   if (!studentIds.length) return;
   try {
     const { mosqueId, halaqaId } = tenant;
     const cached = getCachedHalaqaSnapshot(mosqueId, halaqaId);
-    const { students: allStudents, records: allRecords } = cached ?? {
-      students: await getAllStudents(mosqueId, halaqaId),
-      records: await getAllRecords(mosqueId, halaqaId),
-    };
+    const allStudents = cached
+      ? withCommit(cached.students, commit.student ? [commit.student] : [])
+      : await getAllStudents(mosqueId, halaqaId);
+    const allRecords = cached
+      ? withCommit(cached.records, commit.records, commit.removed)
+      : await getAllRecords(mosqueId, halaqaId);
     // Seasons failing to load must not block the rest of the projection.
     const seasons = await getSeasons(mosqueId, halaqaId).catch((err) => {
       console.warn('republishPublicStatsFor: seasons read failed', err);
@@ -91,7 +99,7 @@ export async function republishPublicStatsFor(tenant: Tenant, studentIds: string
             inputs.halaqaDatesDesc,
             seasons,
           );
-          await setPublicStats(student.parentToken, { ...stats, mosqueId, halaqaId }, student.id);
+          await setPublicStats(student.parentToken, { ...stats, mosqueId, halaqaId }, student);
         } catch (err) {
           console.warn('republishPublicStatsFor: failed for', id, err);
         }

@@ -1,15 +1,17 @@
 import {
   collection,
   doc,
+  getDocFromServer,
   getDocs,
   setDoc,
-  updateDoc,
   runTransaction,
   onSnapshot,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { studentConverter } from './converters';
+import { assertUnchanged, nextRevision, WriteConflictError } from './writeConflict';
+import { genParentToken } from '../domain/ids';
 import type { Student } from '../types';
 
 /**
@@ -54,17 +56,89 @@ export async function getAllStudents(mosqueId: string, halaqaId: string): Promis
   return snap.docs.map((d) => d.data());
 }
 
-export function saveStudent(mosqueId: string, halaqaId: string, student: Student): Promise<void> {
-  return setDoc(studentDocRef(mosqueId, halaqaId, student.id), student);
+/** Only for a freshly generated id. Firestore can queue this write offline. */
+export function createStudent(mosqueId: string, halaqaId: string, student: Student): Promise<void> {
+  return setDoc(studentDocRef(mosqueId, halaqaId, student.id), {
+    ...student,
+    revision: nextRevision({}),
+  });
 }
 
-export function updateStudent(
+/** Explicit reload after a conflict must bypass a possibly stale local cache. */
+export async function getStudentFromServer(
   mosqueId: string,
   halaqaId: string,
   studentId: string,
-  patch: Partial<Student>,
-): Promise<void> {
-  return updateDoc(studentDocRef(mosqueId, halaqaId, studentId), patch);
+): Promise<Student> {
+  const student = (await getDocFromServer(studentDocRef(mosqueId, halaqaId, studentId))).data();
+  if (!student) throw new WriteConflictError('missing');
+  return student;
+}
+
+const profileFields = [
+  'name',
+  'age',
+  'grade',
+  'joinDate',
+  'school',
+  'phonePrimary',
+  'phoneSecondary',
+] as const;
+type ProfileChanges = Partial<Pick<Student, (typeof profileFields)[number]>>;
+
+/** A stale form must never recreate a deleted student or replace their link. */
+export function updateStudent(
+  mosqueId: string,
+  halaqaId: string,
+  original: Student,
+  fields: ProfileChanges,
+): Promise<Student> {
+  const ref = studentDocRef(mosqueId, halaqaId, original.id);
+  return runTransaction(db, async (tx) => {
+    const current = (await tx.get(ref)).data();
+    assertUnchanged(original, current);
+    const patch: ProfileChanges = {};
+    for (const key of profileFields) {
+      const value = fields[key];
+      if (value !== undefined && value !== (current[key] ?? '')) patch[key] = value;
+    }
+    if (!Object.keys(patch).length) return current;
+    const changes = { ...patch, revision: nextRevision(current) };
+    tx.update(ref, changes);
+    return { ...current, ...changes };
+  });
+}
+
+/** Two teachers requesting the first link must receive the same token. */
+export function ensureParentToken(
+  mosqueId: string,
+  halaqaId: string,
+  studentId: string,
+): Promise<Student & { parentToken: string }> {
+  const ref = studentDocRef(mosqueId, halaqaId, studentId);
+  return runTransaction(db, async (tx) => {
+    const current = (await tx.get(ref)).data();
+    if (!current) throw new WriteConflictError('missing');
+    if (current.parentToken) return { ...current, parentToken: current.parentToken };
+    const changes = { parentToken: genParentToken(), revision: nextRevision(current) };
+    tx.update(ref, changes);
+    return { ...current, ...changes };
+  });
+}
+
+/** Undo cannot overwrite a profile restored or edited on another device. */
+export function restoreStudent(
+  mosqueId: string,
+  halaqaId: string,
+  deleted: Student,
+): Promise<Student> {
+  const ref = studentDocRef(mosqueId, halaqaId, deleted.id);
+  return runTransaction(db, async (tx) => {
+    if ((await tx.get(ref)).exists()) throw new WriteConflictError('exists');
+    const restored = { ...deleted, revision: nextRevision(deleted) };
+    tx.set(ref, restored);
+    return restored;
+  });
 }
 
 /** Requires a connection. Firestore retries if another device changes the student.
@@ -72,15 +146,14 @@ export function updateStudent(
 export function deleteStudent(
   mosqueId: string,
   halaqaId: string,
-  studentId: string,
-  expectedToken: string | undefined,
+  original: Student,
 ): Promise<Student> {
-  const ref = studentDocRef(mosqueId, halaqaId, studentId);
+  const ref = studentDocRef(mosqueId, halaqaId, original.id);
   return runTransaction(db, async (tx) => {
     const current = (await tx.get(ref)).data();
-    if (!current || current.parentToken !== expectedToken) {
-      throw new Error('Student or parent link changed');
-    }
+    assertUnchanged(original, current);
+    const expectedToken = original.parentToken;
+    if (current.parentToken !== expectedToken) throw new WriteConflictError('changed');
     if (expectedToken !== undefined) {
       if (!expectedToken || typeof expectedToken !== 'string' || expectedToken.includes('/')) {
         throw new Error('Invalid parent link');
