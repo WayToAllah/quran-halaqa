@@ -174,6 +174,11 @@ describe('RecordScreen — المصحف', () => {
     await waitFor(() => expect(screen.queryByTestId('mushaf-frame')).not.toBeInTheDocument());
 
     await selectStudent('عمر خالد');
+    // Switching away from marked work requires the teacher to discard it.
+    // Picking Zaid again without accepting this dialog just resumes his draft.
+    await userEvent.click(await screen.findByRole('button', { name: 'ابدأ من جديد' }));
+    expect(screen.getByPlaceholderText('ابحث أو اختر اسم الطالب…')).toHaveValue('عمر خالد');
+    expect(screen.queryByDisplayValue('98')).toBeNull();
     await selectStudent('زيد احمد');
     previousSessionForS1 = {
       id: 'r_prev',

@@ -44,6 +44,7 @@ export function useUndoableDelete() {
     label: string,
     performDelete: (id: string) => Promise<void>,
     restore?: () => Promise<void>,
+    deleteErrorMessage?: (error: unknown) => string,
   ) {
     hide(id);
     undoneRef.current.delete(id);
@@ -56,7 +57,7 @@ export function useUndoableDelete() {
         // Nothing was deleted, so the row must come back rather than sit
         // hidden behind a success toast that lied.
         unhide(id);
-        showToast('⚠️ فشل الحذف — تأكد من الإنترنت وحاول تاني', true);
+        showToast(deleteErrorMessage?.(err) ?? '⚠️ فشل الحذف — تأكد من الإنترنت وحاول تاني', true);
         return;
       }
 

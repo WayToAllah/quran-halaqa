@@ -96,9 +96,9 @@ describe('RecordScreen — changing the sura of the previous session from the ev
     await userEvent.type(end, '16');
 
     await saveAndConfirm();
-    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(2));
-    const saved = saveRecordMock.mock.calls.map((c) => c[2] as SessionRecord);
-    const savedPrev = saved.find((r) => r.id === 'r_prev')!;
+    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
+    const savedPrev = saveRecordMock.mock.calls[0][3] as SessionRecord;
+    expect(savedPrev.id).toBe('r_prev');
     expect(savedPrev.newLoh).toEqual([{ sura: 'النبأ', from: '1', to: '16' }]);
     expect(savedPrev.newMadi).toEqual([{ sura: 'آل عمران', from: '1', to: '20' }]);
   });
@@ -116,5 +116,6 @@ describe('RecordScreen — changing the sura of the previous session from the ev
 
     await saveAndConfirm();
     await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
+    expect(saveRecordMock.mock.calls[0][3]).toBeNull();
   });
 });

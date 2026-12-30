@@ -26,9 +26,10 @@ const records: SessionRecord[] = [{ id: 'r1', studentId: 's_1', date: '2026-07-0
 
 const saveStudentMock = vi.fn().mockResolvedValue(undefined);
 const updateStudentMock = vi.fn().mockResolvedValue(undefined);
-const deleteStudentMock = vi.fn().mockResolvedValue(undefined);
+const deleteStudentMock = vi.fn(async (...args: unknown[]) =>
+  students.find((s) => s.id === args[2]),
+);
 const republishMock = vi.fn().mockResolvedValue(undefined);
-const deletePublicStatsMock = vi.fn().mockResolvedValue(undefined);
 
 vi.mock('../../hooks/useStudents', () => ({
   useStudents: () => ({ students, loaded: true }),
@@ -43,9 +44,6 @@ vi.mock('../../data/students.repo', () => ({
 }));
 vi.mock('../../data/publishStats', () => ({
   republishPublicStatsFor: (...a: unknown[]) => republishMock(...a),
-}));
-vi.mock('../../data/publicStats.repo', () => ({
-  deletePublicStats: (...a: unknown[]) => deletePublicStatsMock(...a),
 }));
 
 function renderScreen() {
@@ -100,7 +98,22 @@ describe('StudentsScreen — parent page stays in sync', () => {
     await waitFor(() => expect(deleteStudentMock).toHaveBeenCalledTimes(1));
     // Their token was already sent to a family; leaving the document behind
     // keeps an ex-student's name and scores world-readable indefinitely.
-    await waitFor(() => expect(deletePublicStatsMock).toHaveBeenCalledWith('EXISTING_TOKEN_123'));
+    expect(deleteStudentMock).toHaveBeenCalledWith(
+      'altayseer',
+      'main',
+      's_1',
+      'EXISTING_TOKEN_123',
+    );
+  });
+
+  it('keeps the row and directs teachers to a manager on legacy permission denial', async () => {
+    deleteStudentMock.mockRejectedValueOnce({ code: 'permission-denied' });
+    renderScreen();
+    await userEvent.click(within(rowOf('زيد احمد')).getByRole('button', { name: 'حذف' }));
+    await userEvent.click(screen.getByRole('button', { name: 'احذف الطالب' }));
+    expect(await screen.findByText(/مدير المسجد/)).toBeInTheDocument();
+    expect(rowOf('زيد احمد')).toBeInTheDocument();
+    expect(screen.queryByText('تراجع')).toBeNull();
   });
 
   it('rebuilds the projection when the delete is undone', async () => {
@@ -119,6 +132,6 @@ describe('StudentsScreen — parent page stays in sync', () => {
     await userEvent.click(screen.getByRole('button', { name: 'احذف الطالب' }));
 
     await waitFor(() => expect(deleteStudentMock).toHaveBeenCalledTimes(1));
-    expect(deletePublicStatsMock).not.toHaveBeenCalled();
+    expect(deleteStudentMock).toHaveBeenCalledWith('altayseer', 'main', 's_2', undefined);
   });
 });

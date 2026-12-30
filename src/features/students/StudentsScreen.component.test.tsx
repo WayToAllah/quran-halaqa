@@ -25,7 +25,9 @@ const records: SessionRecord[] = [
 
 const saveStudentMock = vi.fn().mockResolvedValue(undefined);
 const updateStudentMock = vi.fn().mockResolvedValue(undefined);
-const deleteStudentMock = vi.fn().mockResolvedValue(undefined);
+const deleteStudentMock = vi.fn(async (...args: unknown[]) =>
+  students.find((s) => s.id === args[2]),
+);
 
 // Controllable so a test can render the empty roster.
 let studentsForHook: Student[] = students;
@@ -55,9 +57,6 @@ vi.mock('../../data/students.repo', () => ({
 // and a queued offline write never resolves.
 vi.mock('../../data/publishStats', () => ({
   republishPublicStatsFor: vi.fn().mockResolvedValue(undefined),
-}));
-vi.mock('../../data/publicStats.repo', () => ({
-  deletePublicStats: vi.fn().mockResolvedValue(undefined),
 }));
 
 function renderScreen() {

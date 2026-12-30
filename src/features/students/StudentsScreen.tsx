@@ -18,7 +18,6 @@ import { genParentToken } from '../../domain/ids';
 import { useToast } from '../../ui/ToastProvider';
 import { useTenant } from '../tenant/TenantContext';
 import { republishPublicStatsFor } from '../../data/publishStats';
-import { deletePublicStats } from '../../data/publicStats.repo';
 import { StudentModal } from './StudentModal';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { SearchInput } from '../../ui/SearchInput';
@@ -133,21 +132,23 @@ export function StudentsScreen() {
     const s = pendingDeleteStudent;
     if (!s) return;
     setPendingDeleteStudent(null);
+    let deleted = s;
     requestDelete(
       s.id,
       `🗑 تم حذف ${getStudentName(s)}`,
       async (id) => {
-        await deleteStudentDoc(mosqueId, halaqaId, id);
-        // The student doc is gone, so nothing can regenerate this projection
-        // later — it has to be removed here or it stays public forever.
-        if (s.parentToken) await deletePublicStats(s.parentToken);
+        deleted = await deleteStudentDoc(mosqueId, halaqaId, id, s.parentToken);
       },
       // Same id back, so the student's records and parent link re-attach —
       // including the projection the delete just removed.
       async () => {
-        await saveStudent(mosqueId, halaqaId, s);
+        await saveStudent(mosqueId, halaqaId, deleted);
         void republishPublicStatsFor(tenant, [s.id]);
       },
+      (error) =>
+        s.parentToken && (error as { code?: string })?.code === 'permission-denied'
+          ? 'تعذّر حذف الطالب ورابط المتابعة. لو الرابط قديم، اطلب من مدير المسجد حذف الطالب.'
+          : 'تعذّر حذف الطالب. تأكد من الاتصال وحدّث الصفحة وحاول تاني.',
     );
   }
 

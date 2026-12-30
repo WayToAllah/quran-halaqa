@@ -62,13 +62,8 @@ function AppShell() {
     );
   }
 
-  if (auth.status === 'loading' || auth.status === 'checking-membership') {
-    return <LoginScreen auth={auth} />;
-  }
-  // 'unreachable' MUST be listed here. Anything not caught above falls through
-  // to the shell, so a missing case would render the admin app to someone whose
-  // membership was never confirmed.
-  if (auth.status === 'signed-out' || auth.status === 'denied' || auth.status === 'unreachable') {
+  // Only a confirmed membership for the active account can open this shell.
+  if (auth.status !== 'ready' || !auth.user || !auth.member) {
     return <LoginScreen auth={auth} />;
   }
 

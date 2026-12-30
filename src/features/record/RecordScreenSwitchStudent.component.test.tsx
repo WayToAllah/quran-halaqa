@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/preact';
 import userEvent from '@testing-library/user-event';
 import { ToastProvider } from '../../ui/ToastProvider';
+import { localDateStr } from '../../domain/dates';
 import { RecordScreen } from './RecordScreen';
 import type { ComponentProps } from 'preact';
 import { DraftGuardProvider } from '../tenant/DraftGuard';
@@ -31,7 +32,7 @@ vi.mock('../../data/publishStats', () => ({
 const last = (studentId: string, sura: string, to: string): SessionRecord => ({
   id: 'r_' + studentId,
   studentId,
-  date: '2026-11-10',
+  date: localDateStr(),
   loh: { score: 95, stars: 4 },
   madi: { score: 95, stars: 4 },
   newLoh: [{ sura, from: '1', to }],

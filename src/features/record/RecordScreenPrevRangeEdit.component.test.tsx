@@ -139,10 +139,10 @@ describe('RecordScreen — correcting a previous session range from the eval car
 
     await saveAndConfirm();
 
-    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(2));
-    const saved = saveRecordMock.mock.calls.map((c) => c[2] as SessionRecord);
-    const savedPrev = saved.find((r) => r.id === 'r_prev');
-    const savedToday = saved.find((r) => r.id !== 'r_prev');
+    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
+    const [, , savedToday, savedPrev] = saveRecordMock.mock.calls[0];
+    expect(savedToday.id).not.toBe('r_prev');
+    expect(savedPrev.id).toBe('r_prev');
 
     expect(savedPrev!.newLoh).toEqual([{ sura: 'البقرة', from: '1', to: '2' }]);
     // Untouched fields on the previous record survive the correction.
@@ -158,6 +158,7 @@ describe('RecordScreen — correcting a previous session range from the eval car
     await screen.findByText('📋 ما سمعناه النهارده');
     await saveAndConfirm();
     await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
+    expect(saveRecordMock.mock.calls[0][3]).toBeNull();
   });
 
   it('writes only today’s record when a box is edited back to its original value', async () => {
@@ -172,6 +173,7 @@ describe('RecordScreen — correcting a previous session range from the eval car
 
     await saveAndConfirm();
     await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
+    expect(saveRecordMock.mock.calls[0][3]).toBeNull();
   });
 
   it('reflects the corrected range in the WhatsApp review preview', async () => {
@@ -214,10 +216,9 @@ describe('RecordScreen — correcting a previous session range from the eval car
     expect(box).toHaveValue(2); // survives any late reset
 
     await saveAndConfirm();
-    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(2));
-    const savedPrev = saveRecordMock.mock.calls
-      .map((c) => c[2] as SessionRecord)
-      .find((r) => r.id === 'r_prev');
+    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
+    const savedPrev = saveRecordMock.mock.calls[0][3] as SessionRecord;
+    expect(savedPrev.id).toBe('r_prev');
     expect(savedPrev!.newLoh).toEqual([{ sura: 'البقرة', from: '1', to: '2' }]);
   });
 
@@ -249,6 +250,7 @@ describe('RecordScreen — correcting a previous session range from the eval car
     // Only today's record — the stale correction is inert, not re-applied.
     const ids = saveRecordMock.mock.calls.map((c) => (c[2] as SessionRecord).id);
     expect(ids).not.toContain('r_prev');
+    expect(saveRecordMock.mock.calls[0][3]).toBeNull();
   });
 
   it('shows a whole-sura assignment as starting from ayah 1, not as a bare name', async () => {
@@ -273,10 +275,9 @@ describe('RecordScreen — correcting a previous session range from the eval car
     await userEvent.type(endAyahBox('المدثر'), '2');
     await saveAndConfirm();
 
-    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(2));
-    const savedPrev = saveRecordMock.mock.calls
-      .map((c) => c[2] as SessionRecord)
-      .find((r) => r.id === 'r_prev');
+    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
+    const savedPrev = saveRecordMock.mock.calls[0][3] as SessionRecord;
+    expect(savedPrev.id).toBe('r_prev');
     // Not {sura, to} — a range with no start would be ambiguous everywhere else.
     expect(savedPrev!.newLoh).toEqual([{ sura: 'المدثر', from: '1', to: '2' }]);
   });
@@ -294,5 +295,6 @@ describe('RecordScreen — correcting a previous session range from the eval car
     await saveAndConfirm();
     // No phantom {sura, from:'1'} rewrite of an untouched assignment.
     await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
+    expect(saveRecordMock.mock.calls[0][3]).toBeNull();
   });
 });

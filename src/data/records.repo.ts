@@ -2,6 +2,8 @@ import {
   collection,
   doc,
   setDoc,
+  runTransaction,
+  writeBatch,
   updateDoc,
   deleteDoc,
   onSnapshot,
@@ -16,7 +18,10 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { recordConverter } from './converters';
-import type { SessionRecord } from '../types';
+import { assignmentPairSignature, extractAssignedSuras } from '../domain/record';
+import { genId } from '../domain/ids';
+import { getStudentName } from '../domain/students';
+import type { SessionRecord, Student } from '../types';
 
 function recordsCollection(mosqueId: string, halaqaId: string) {
   return collection(db, 'mosques', mosqueId, 'halaqat', halaqaId, 'records').withConverter(
@@ -179,12 +184,114 @@ export async function getAllRecords(mosqueId: string, halaqaId: string): Promise
   return snap.docs.map((d) => d.data());
 }
 
-export function saveRecord(
+// Reserve these keys for group check-ins. Every teacher and every retry
+// addresses the same document for a student and day within this halaqa.
+const attendancePrefix = 'att_day_';
+
+export async function saveGroupAttendance(
+  mosqueId: string,
+  halaqaId: string,
+  date: string,
+  students: Student[],
+): Promise<void> {
+  if (!students.length) return;
+  const batch = writeBatch(db);
+  for (const student of students) {
+    const id = `${attendancePrefix}${date}_${student.id}`;
+    batch.set(recordDocRef(mosqueId, halaqaId, id), {
+      id,
+      studentId: student.id,
+      student: getStudentName(student),
+      date,
+      attendance_only: true,
+      note: '',
+    });
+  }
+  await batch.commit();
+}
+
+function assignments(record: SessionRecord) {
+  return assignmentPairSignature(
+    extractAssignedSuras(record.newLoh, record.loh),
+    extractAssignedSuras(record.newMadi, record.madi),
+  );
+}
+
+class AssignmentConflictError extends Error {
+  override name = 'AssignmentConflictError';
+  constructor() {
+    super('The previous assignment no longer matches the reviewed session');
+  }
+}
+
+export async function saveRecord(
   mosqueId: string,
   halaqaId: string,
   record: SessionRecord,
+  correction?: SessionRecord | null,
+  originalPrevious?: SessionRecord | null,
 ): Promise<void> {
-  return setDoc(recordDocRef(mosqueId, halaqaId, record.id), record);
+  const ref = recordDocRef(mosqueId, halaqaId, record.id);
+  // Keep graded sessions outside the group slot. Generate the destination once
+  // so a transaction retry stages the same promotion.
+  const promote = record.id.startsWith(attendancePrefix) && !record.attendance_only;
+  if (!correction && !promote) return setDoc(ref, record);
+  const destinationId = promote ? genId('r') : record.id;
+  const destination = promote ? recordDocRef(mosqueId, halaqaId, destinationId) : ref;
+  function stageSession(writer: {
+    delete(ref: typeof destination): void;
+    set(ref: typeof destination, data: SessionRecord): void;
+  }) {
+    if (promote) writer.delete(ref);
+    writer.set(destination, { ...record, id: destinationId });
+  }
+
+  if (!correction) {
+    const batch = writeBatch(db);
+    stageSession(batch);
+    return batch.commit();
+  }
+
+  if (
+    !originalPrevious ||
+    !correction.id ||
+    correction.id === record.id ||
+    record.gradedRecordId !== correction.id ||
+    originalPrevious.id !== correction.id ||
+    !record.studentId ||
+    correction.studentId !== record.studentId ||
+    originalPrevious.studentId !== record.studentId ||
+    !correction.date ||
+    originalPrevious.date !== correction.date ||
+    correction.date > record.date ||
+    originalPrevious.attendance_only ||
+    correction.attendance_only ||
+    record.attendance_only
+  ) {
+    throw new AssignmentConflictError();
+  }
+
+  const source = recordDocRef(mosqueId, halaqaId, correction.id);
+  const baseline = assignments(originalPrevious);
+  // Only corrections require an online read. Firestore reruns this comparison
+  // if another teacher edits the source before our commit.
+  await runTransaction(db, async (tx) => {
+    const current = (await tx.get(source)).data();
+    if (
+      !current ||
+      current.attendance_only ||
+      current.studentId !== record.studentId ||
+      current.date !== correction.date ||
+      assignments(current) !== baseline
+    ) {
+      throw new AssignmentConflictError();
+    }
+    tx.update(source, {
+      newLoh: correction.newLoh ?? [],
+      newMadi: correction.newMadi ?? [],
+    });
+    stageSession(tx);
+  });
 }
 
 export function updateRecord(

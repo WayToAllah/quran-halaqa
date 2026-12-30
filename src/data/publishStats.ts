@@ -52,7 +52,7 @@ export function computeSharedStatsInputs(
  *      onSnapshot already holds the full students+records set — including the
  *      write that just triggered this call, thanks to Firestore latency
  *      compensation making a local mutation visible to onSnapshot before the
- *      setDoc/deleteDoc promise even resolves). This costs ZERO extra reads,
+ *      setDoc/deleteDoc promise even resolves). This avoids full collection reads,
  *      which is the whole point: an individual save no longer re-reads the
  *      entire ~3000-doc halaqa.
  *   2. A one-shot getAllStudents+getAllRecords fallback, only when the cache is
@@ -91,7 +91,7 @@ export async function republishPublicStatsFor(tenant: Tenant, studentIds: string
             inputs.halaqaDatesDesc,
             seasons,
           );
-          await setPublicStats(student.parentToken, { ...stats, mosqueId, halaqaId });
+          await setPublicStats(student.parentToken, { ...stats, mosqueId, halaqaId }, student.id);
         } catch (err) {
           console.warn('republishPublicStatsFor: failed for', id, err);
         }

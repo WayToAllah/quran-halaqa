@@ -533,9 +533,7 @@ export interface SessionView {
   madiTone: GradeTone;
   lohPct: string;
   madiPct: string;
-  /** What today's loh score actually grades: the sura(s) assigned in the
-   * PREVIOUS session. null when this was the student's first session (nothing
-   * had been assigned yet) or the predecessor is outside the published window. */
+  /** What today's loh score actually grades. Null if no source is available. */
   recitedLoh: string | null;
   recitedMadi: string | null;
   /** '٢ خطأ · ١ خطأ تجويدي' — omitted entirely when the teacher recorded no
@@ -553,9 +551,7 @@ export interface SessionView {
 }
 
 /** How many recent sessions the timeline shows. Matches the number stats.ts
- * publishes, so nothing readable is withheld; the oldest row is the only one
- * whose `recitedLoh` can't be resolved (its predecessor is outside the
- * published window). */
+ * publishes, so nothing readable is withheld. */
 export const SESSIONS_WINDOW = 10;
 
 /** Arabic comma, attached to the preceding word with no space before it.
@@ -612,11 +608,9 @@ export function buildSessions(stats: PublicStats, origin?: string): SessionView[
   const all = stats.recentSessions;
   return all.slice(0, SESSIONS_WINDOW).map((s, i) => {
     const when = formatSessionDate(s.date);
-    // recentSessions is newest-first and excludes attendance-only days, so the
-    // next element is the previous real session — exactly what the admin app
-    // grades against (findPreviousSession). Indexing into the full array, not
-    // the sliced one, so the oldest row on screen still finds its predecessor.
-    const prev = all[i + 1];
+    // A missing field uses the legacy adjacent session. Explicit null means
+    // there was no valid source, even when another session is right beside it.
+    const prev = s.recited === undefined ? all[i + 1] : s.recited;
     return {
       date: s.date,
       dateHijri: when.hijri,

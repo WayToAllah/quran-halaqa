@@ -101,9 +101,8 @@ async function openWithPrev(prev: SessionRecord) {
 }
 
 function savedById(id: string) {
-  return saveRecordMock.mock.calls
-    .map((c) => c[2] as SessionRecord)
-    .find((r) => (id === 'today' ? r.id !== 'r_prev' : r.id === id));
+  const previous = saveRecordMock.mock.calls[0][3] as SessionRecord | null;
+  return previous?.id === id ? previous : undefined;
 }
 
 describe('RecordScreen — correcting the START ayah of the previous session', () => {
@@ -120,7 +119,7 @@ describe('RecordScreen — correcting the START ayah of the previous session', (
     await userEvent.type(box, '5');
     await saveAndConfirm();
 
-    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
     expect(savedById('r_prev')!.newLoh).toEqual([{ sura: 'البقرة', from: '5', to: '10' }]);
     expect(savedById('r_prev')!.newMadi).toEqual(prevSession.newMadi);
   });
@@ -135,7 +134,7 @@ describe('RecordScreen — correcting the START ayah of the previous session', (
     await userEvent.type(end, '8');
     await saveAndConfirm();
 
-    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
     expect(savedById('r_prev')!.newLoh).toEqual([{ sura: 'البقرة', from: '3', to: '8' }]);
   });
 
@@ -146,7 +145,7 @@ describe('RecordScreen — correcting the START ayah of the previous session', (
     expect(endAyahBox('الفاتحة')).toHaveValue(7);
     await saveAndConfirm();
 
-    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
     expect(savedById('r_prev')!.newLoh).toEqual([{ sura: 'الفاتحة', from: '3', to: '7' }]);
   });
 
@@ -159,6 +158,7 @@ describe('RecordScreen — correcting the START ayah of the previous session', (
     await saveAndConfirm();
 
     await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
+    expect(saveRecordMock.mock.calls[0][3]).toBeNull();
     expect(savedById('r_prev')).toBeUndefined();
   });
 

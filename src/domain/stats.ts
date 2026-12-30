@@ -8,7 +8,13 @@ import { hasScore } from './scoring';
 import { itemAyat } from './suras';
 import { getStudentName, recordsForStudent } from './students';
 import { computeAttendanceStreak, enrolledHalaqaDates } from './attendance';
-import { assignmentsGradedRepeat, isRepeatGrade } from './record';
+import {
+  assignmentSources,
+  assignmentsGradedRepeat,
+  cleanAssignmentRow,
+  extractAssignedSuras,
+  isRepeatGrade,
+} from './record';
 import { visibleBadges } from './badges';
 
 export const AYAT_MILESTONES: ReadonlyArray<{
@@ -128,9 +134,10 @@ export function buildStudentPublicStats(
   // legitimately counts again — the de-duplicated "محفوظة" figure is a
   // separate number, not yet built. What must NOT count is work graded
   // إعادة: the boy stood up and did not pass it. The verdict lives on the
-  // NEXT session's record, hence the id map (tajweed carries its own score
+  // grading session's record, hence the id map (tajweed carries its own score
   // on the same record, so it needs no lookup).
-  const repeatMap = assignmentsGradedRepeat(realRecs);
+  const sources = assignmentSources(realRecs);
+  const repeatMap = assignmentsGradedRepeat(realRecs, sources);
   let totalAyat = 0;
   realRecs.forEach((r) => {
     const failed = repeatMap.get(r.id);
@@ -171,14 +178,13 @@ export function buildStudentPublicStats(
   const attendedDays = tally.credited;
   const attendPct = tally.pct;
 
+  // Publish only assignment fields, never a source document or its id.
+  const assignmentView = (r: SessionRecord) => ({
+    newLoh: extractAssignedSuras(r.newLoh, r.loh).map(cleanAssignmentRow),
+    newMadi: extractAssignedSuras(r.newMadi, r.madi).map(cleanAssignmentRow),
+  });
   const latest = realRecs[0];
-  const currentTask = latest
-    ? {
-        date: latest.date,
-        newLoh: (latest.newLoh ?? []).filter((l) => l?.sura),
-        newMadi: (latest.newMadi ?? []).filter((m) => m?.sura),
-      }
-    : null;
+  const currentTask = latest ? { date: latest.date, ...assignmentView(latest) } : null;
 
   // Score, tally and red-marks link of one evaluation; optional keys are left
   // out rather than set to undefined (Firestore rejects undefined).
@@ -191,12 +197,21 @@ export function buildStudentPublicStats(
         }
       : null;
 
-  const recentSessions = realRecs.slice(0, 10).map((r) => ({
+  const recent = realRecs.slice(0, 10);
+  // Older projections infer the assignment from the adjacent published row.
+  // Override it only when an explicit link would tell a different story.
+  const recitedView = (r: SessionRecord, index: number) => {
+    if (r.gradedRecordId === undefined) return {};
+    const source = sources.get(r.id);
+    if (source === recent[index + 1]) return {};
+    return { recited: source ? assignmentView(source) : null };
+  };
+  const recentSessions = recent.map((r, i) => ({
     date: r.date || '',
     loh: evalView(r.loh),
     madi: evalView(r.madi),
-    newLoh: (r.newLoh ?? []).filter((l) => l?.sura),
-    newMadi: (r.newMadi ?? []).filter((m) => m?.sura),
+    ...assignmentView(r),
+    ...recitedView(r, i),
     // The tajweed assignment is deliberately NOT published. child.html never
     // rendered it, and the projection dropped its score/stars/note anyway, so
     // the published object could only ever have read "التجويد: الفاتحة (١-٧)"

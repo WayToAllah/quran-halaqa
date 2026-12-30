@@ -25,7 +25,7 @@ const rec = (studentId: string, sura: string): SessionRecord =>
 
 let seen: { prev: SessionRecord | null; loading: boolean }[] = [];
 function Probe({ student }: { student: Student | null }) {
-  const r = usePreviousSession('m', 'h', student);
+  const r = usePreviousSession('m', 'h', student, undefined, '2026-11-11');
   seen.push(r);
   return null;
 }

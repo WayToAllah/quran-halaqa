@@ -13,7 +13,7 @@
  *   - in CI: see .github/workflows/ci.yml, which has unrestricted network
  * Do not treat this file as "tested" until one of those has actually run it.
  */
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { expect, afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import {
   assertFails,
   assertSucceeds,
@@ -27,6 +27,7 @@ import {
   setDoc,
   deleteDoc,
   updateDoc,
+  runTransaction,
   writeBatch,
   serverTimestamp,
   collection,
@@ -540,4 +541,33 @@ describe('Scoped teacher invitation', () => {
     );
     await assertFails(accept('teacher'));
   });
+});
+
+it('rolls back both deletes on a legacy page denial and deletes both after backfill', async () => {
+  const base = 'mosques/altayseer';
+  const studentPath = base + '/halaqat/main/students/s_1';
+  const admin = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  await testEnv.withSecurityRulesDisabled((context) =>
+    setDoc(doc(context.firestore(), base + '/members/teacher'), {
+      role: 'teacher',
+      halaqaIds: ['main'],
+    }),
+  );
+  await updateDoc(doc(admin, studentPath), { parentToken: TOKEN });
+  const teacher = testEnv.authenticatedContext('teacher').firestore();
+  const remove = () =>
+    runTransaction(teacher, async (tx) => {
+      const student = doc(teacher, studentPath);
+      const page = doc(teacher, 'publicStats', (await tx.get(student)).data()!.parentToken);
+      await tx.get(page);
+      tx.delete(page);
+      tx.delete(student);
+    });
+  await assertFails(remove());
+  expect((await getDoc(doc(admin, studentPath))).exists()).toBe(true);
+  expect((await getDoc(doc(admin, 'publicStats', TOKEN))).exists()).toBe(true);
+  await updateDoc(doc(admin, 'publicStats', TOKEN), { mosqueId: MOSQUE_ID, halaqaId: HALAQA_ID });
+  await assertSucceeds(remove());
+  expect((await getDoc(doc(admin, studentPath))).exists()).toBe(false);
+  expect((await getDoc(doc(admin, 'publicStats', TOKEN))).exists()).toBe(false);
 });

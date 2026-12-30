@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useStudents } from '../../hooks/useStudents';
 import { usePreviousSession } from '../../hooks/usePreviousSession';
 import { saveRecord } from '../../data/records.repo';
@@ -164,7 +164,7 @@ function fromMushafMarks(m: MushafMarks | undefined): {
 export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) {
   const tenant = useTenant();
   const { mosqueId, halaqaId } = tenant;
-  const { students } = useStudents(mosqueId, halaqaId);
+  const { students, loaded: studentsLoaded } = useStudents(mosqueId, halaqaId);
   const { showToast } = useToast();
 
   const [date, setDate] = useState(localDateStr());
@@ -179,7 +179,18 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
       if (studentBlurTimer.current) clearTimeout(studentBlurTimer.current);
     };
   }, []);
-  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  // The roster can change in another tab or while a save awaits Firestore.
+  // Keep the selection by id and always use the current profile for contact.
+  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const selectedStudent = students.find((s) => s.id === selectedStudentId) ?? null;
+  const missingStudent = studentsLoaded && !!selectedStudentId && !selectedStudent;
+  const currentStudent = useRef<Student | null>(null);
+  useLayoutEffect(() => {
+    currentStudent.current = selectedStudent;
+    return () => {
+      currentStudent.current = null;
+    };
+  }, [selectedStudent]);
   // When set, handleSave overwrites this record id instead of minting a new one.
   const [editingId, setEditingId] = useState<string | null>(null);
   // The record currently being edited (kept so the evaluation card can render
@@ -190,7 +201,11 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
     prev: prevSession,
     book: mushafBook,
     loading: prevLoading,
-  } = usePreviousSession(mosqueId, halaqaId, selectedStudent, editingId ?? undefined);
+    previousOn,
+    failed: historyFailed,
+    sourceMissing,
+    reload: reloadHistory,
+  } = usePreviousSession(mosqueId, halaqaId, selectedStudent, editingId ?? undefined, date);
   const [prevLohScore, setPrevLohScore] = useState('');
   const [prevMadiScore, setPrevMadiScore] = useState('');
   // Lets the teacher correct what a PAST session's assignment actually
@@ -326,12 +341,17 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
     rec: SessionRecord;
     message: string;
     phone: string;
+    parentToken?: string;
     isEditing: boolean;
     studentId: string;
     /** Corrected version of the previous session's assignment, when the
      * teacher edited it in the evaluation card — saved alongside `rec`. */
     prevUpdate: SessionRecord | null;
+    originalPrevious: SessionRecord | null;
   } | null>(null);
+  // Dismissing a running save returns the draft to its author. Its eventual
+  // response must not reset their subsequent edits or open a stale message.
+  const dismissedWhileSaving = useRef(false);
   // Replaces the browser's native confirm() for the two yes/no checks in the
   // save flow (duplicate session, empty session) with a modal matching the
   // app's own style. `onConfirm` carries whatever the save flow should do
@@ -473,7 +493,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
     }
   }
 
-  function clearSessionFields() {
+  function clearAssessment() {
     setPrevLohScore('');
     setPrevMadiScore('');
     // Safe to clear here — this runs only on a deliberate action (switching
@@ -487,6 +507,10 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
     setMadiMarkLinks([]);
     setLohMushaf(null);
     setMadiMushaf(null);
+  }
+
+  function clearSessionFields() {
+    clearAssessment();
     setLohRows([emptyRow()]);
     setMadiRows([emptyRow()]);
     setTajweedEnabled(false);
@@ -524,7 +548,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
   useReportDraft(hasUnsavedEntry());
 
   function applyStudentSwitch(s: Student) {
-    setSelectedStudent(s);
+    setSelectedStudentId(s.id);
     setStudentQuery(getStudentName(s));
     setDropdownOpen(false);
     clearSessionFields();
@@ -532,23 +556,13 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
   }
 
   function selectStudent(s: Student) {
-    // Edit mode is a different action: the fields belong to a SAVED record and
-    // picking another name re-assigns that record, so nothing is wiped. Left
-    // exactly as it behaved before — whether the evaluation scores still mean
-    // anything against a different student's previous assignment is an open
-    // product question, not something to settle silently here.
-    if (editingId) {
-      setSelectedStudent(s);
+    // Re-selecting the same pupil must leave the current draft intact.
+    const samePupil = formOwnerRef.current?.id === s.id;
+    if (samePupil || editingId) {
+      setSelectedStudentId(s.id);
       setStudentQuery(getStudentName(s));
       setDropdownOpen(false);
-      setPrevLohScore('');
-      setPrevMadiScore('');
-      setLohMistakes([]);
-      setMadiMistakes([]);
-      setLohMarkLinks([]);
-      setMadiMarkLinks([]);
-      setLohMushaf(null);
-      setMadiMushaf(null);
+      if (!samePupil) clearAssessment();
       formOwnerRef.current = s;
       return;
     }
@@ -562,7 +576,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
     if (owner && owner.id !== s.id && hasUnsavedEntry()) {
       // Typing in the picker already cleared selectedStudent; put the form's
       // real owner back so nothing appears to have changed behind the dialog.
-      setSelectedStudent(owner);
+      setSelectedStudentId(owner.id);
       setStudentQuery(getStudentName(owner));
       setDropdownOpen(false);
       setConfirmDialog({
@@ -583,7 +597,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
 
   function resetForm() {
     setWardTab('loh');
-    setSelectedStudent(null);
+    setSelectedStudentId(null);
     setStudentQuery('');
     setEditingId(null);
     setEditingRecordData(null);
@@ -610,17 +624,12 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
     // Editing is inherently individual — make sure the attendance sheet isn't
     // sitting open over the form the teacher is being sent to.
     setGroupOpen(false);
+    setPrevEdits(null);
     setEditingId(r.id);
     setEditingRecordData(r);
-    // Resolve the student via studentId so this stays correct even if the
-    // student was renamed after the session was recorded; fall back to the
-    // name snapshot on the record. If students haven't loaded yet, a separate
-    // effect below fills selectedStudent in once they arrive.
-    const student =
-      students.find((s) => s.id === r.studentId) ??
-      (r.student ? students.find((s) => getStudentName(s) === r.student) : undefined) ??
-      null;
-    setSelectedStudent(student);
+    // A deleted student's id must never resolve to a new pupil of the same name.
+    const student = students.find((s) => s.id === r.studentId) ?? null;
+    setSelectedStudentId(r.studentId || null);
     setStudentQuery(student ? getStudentName(student) : (r.student ?? ''));
     if (r.date && r.date !== date) {
       // Keep the FIRST date we moved away from: editing a second record
@@ -684,22 +693,16 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editRecord?.id]);
 
-  // If we entered edit mode before the students list had loaded, the student
-  // couldn't be resolved yet — link it up as soon as students arrive so the
-  // evaluation card (which needs selectedStudent) appears.
+  // Only legacy sessions without an id may use an unambiguous name match.
+  // Once resolved, pin the id even if that pupil subsequently disappears.
   useEffect(() => {
-    if (!editingId || selectedStudent || !editingRecordData) return;
-    const r = editingRecordData;
-    const student =
-      students.find((s) => s.id === r.studentId) ??
-      (r.student ? students.find((s) => getStudentName(s) === r.student) : undefined) ??
-      null;
-    if (student) {
-      setSelectedStudent(student);
-      setStudentQuery(getStudentName(student));
+    if (selectedStudentId || editingRecordData?.studentId || !editingRecordData?.student) return;
+    const matches = students.filter((s) => getStudentName(s) === editingRecordData.student);
+    if (matches.length === 1) {
+      setSelectedStudentId(matches[0].id);
+      formOwnerRef.current = matches[0];
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [students, editingId, selectedStudent, editingRecordData]);
+  }, [students, selectedStudentId, editingRecordData]);
 
   // Auto-fill the NEW assignment from the student's last session — suggests
   // where to continue (same sura from the next ayah, or the next sura from ayah
@@ -711,11 +714,15 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
   useEffect(() => {
     if (editingId) return; // never overwrite an edit-in-progress
     if (!selectedStudent || !prevSession) return;
-    if (autofilledForRef.current === selectedStudent.id) return;
-    autofilledForRef.current = selectedStudent.id;
+    const source = JSON.stringify([selectedStudent.id, prevSession.id]);
+    if (autofilledForRef.current === source) return;
+    autofilledForRef.current = source;
 
-    const nextLoh = computeNextLoh(prevSession.newLoh);
-    const nextMadi = computeNextMadi(prevSession.newMadi);
+    const nextLoh =
+      rowsSignature(lohRows) === pristineRowsRef.current.loh && computeNextLoh(prevSession.newLoh);
+    const nextMadi =
+      rowsSignature(madiRows) === pristineRowsRef.current.madi &&
+      computeNextMadi(prevSession.newMadi);
     if (!nextLoh && !nextMadi) return; // nothing sensible to suggest
 
     if (nextLoh) setLohRows([{ ...nextLoh }]);
@@ -742,8 +749,69 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
     showToast('تم إلغاء التعديل');
   }
 
+  // A grade belongs to the assignment shown when it was entered. Never
+  // silently transfer it, a correction or mushaf marks to a different one.
+  function changeSessionDate(input: HTMLInputElement) {
+    const next = input.value;
+    if (next === date) return;
+    if (!previousOn || previousOn(next)?.id === prevSession?.id) {
+      setDate(next);
+      return;
+    }
+    function applyDate() {
+      clearAssessment();
+      if (!editingId) {
+        // Discard suggestions only. Keep the teacher's own assignment rows.
+        autofilledForRef.current = null;
+        if (rowsSignature(lohRows) === pristineRowsRef.current.loh) {
+          setLohRows([emptyRow()]);
+          pristineRowsRef.current.loh = rowsSignature([emptyRow()]);
+        }
+        if (rowsSignature(madiRows) === pristineRowsRef.current.madi) {
+          setMadiRows([emptyRow()]);
+          pristineRowsRef.current.madi = rowsSignature([emptyRow()]);
+        }
+      }
+      setDate(next);
+      setConfirmDialog(null);
+    }
+    if (
+      prevLohScore ||
+      prevMadiScore ||
+      lohMistakes.length ||
+      madiMistakes.length ||
+      lohMushaf ||
+      madiMushaf ||
+      hasPrevCorrection()
+    ) {
+      input.value = date;
+      setConfirmDialog({
+        title: 'الواجب السابق هيتغيّر',
+        message:
+          'تغيير التاريخ هيمسح التقييم وتصحيحات الواجب السابق من النموذج. الواجب الجديد والملاحظة هيفضلوا موجودين.',
+        confirmLabel: 'غيّر التاريخ',
+        destructive: true,
+        onConfirm: applyDate,
+      });
+    } else {
+      applyDate();
+    }
+  }
+
   async function handleSave() {
     if (saving) return; // guards against a double-tap creating two sessions
+    if (!date) {
+      showToast('اختر تاريخ الجلسة أولاً', true);
+      return;
+    }
+    if (historyFailed || sourceMissing) {
+      showToast('راجع الواجب السابق قبل حفظ الجلسة', true);
+      return;
+    }
+    if (prevLoading) {
+      showToast('انتظر تحميل الجلسة السابقة قبل الحفظ', true);
+      return;
+    }
     if (!selectedStudent) {
       showToast('اختر طالباً أولاً', true);
       return;
@@ -842,6 +910,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
       // Overwrite the same document when editing so the session is corrected
       // in place rather than duplicated; keep the original studentId.
       id: editingId ?? genId('r'),
+      gradedRecordId: prevSession?.id ?? null,
       studentId: selectedStudent.id,
       student: getStudentName(selectedStudent),
       date,
@@ -912,26 +981,52 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
   // written. Nothing is saved here — the actual save happens only when they
   // confirm in the modal (or they go back and keep editing). This is why the
   // summary doubles as the teacher's own review of the session.
-  function previewSave(rec: SessionRecord, isEditing: boolean) {
-    if (!selectedStudent) return;
+  function previewSave(draft: SessionRecord, isEditing: boolean) {
+    // A duplicate/empty-session confirmation can outlive the profile it opened on.
+    const student = currentStudent.current;
+    if (!student || student.id !== draft.studentId) {
+      showToast('تعذّر العثور على ملف الطالب. راجع قائمة الطلاب.', true);
+      return;
+    }
+    const rec = { ...draft, student: getStudentName(student) };
     const prevUpdate = buildPrevSessionUpdate();
     // The WhatsApp preview must reflect the CORRECTED assignment, not the
     // originally-stored one, so what the teacher reviews matches what's
     // about to be saved.
     const messageSource = prevUpdate ?? prevSession;
-    const message = buildWhatsAppMessage(rec, messageSource, selectedStudent.parentToken, {
+    const message = buildWhatsAppMessage(rec, messageSource, student.parentToken, {
       loh: lohMarkLinks,
       madi: madiMarkLinks,
     });
-    const phone = normalizeWhatsAppPhone(selectedStudent.phonePrimary);
-    setPendingSave({ rec, message, phone, isEditing, studentId: selectedStudent.id, prevUpdate });
+    const phone = normalizeWhatsAppPhone(student.phonePrimary);
+    setPendingSave({
+      rec,
+      message,
+      phone,
+      parentToken: student.parentToken,
+      isEditing,
+      studentId: student.id,
+      prevUpdate,
+      originalPrevious: prevSession,
+    });
+  }
+
+  function sameRecipient(student: Student | null, review: NonNullable<typeof pendingSave>) {
+    return (
+      student?.id === review.studentId &&
+      getStudentName(student) === review.rec.student &&
+      normalizeWhatsAppPhone(student.phonePrimary) === review.phone &&
+      student.parentToken === review.parentToken
+    );
   }
 
   // Commits the reviewed session. Called from the confirm modal; `send` decides
   // whether to open WhatsApp afterward. Only here does anything hit Firestore.
   async function commitPendingSave(send: boolean) {
     if (!pendingSave || saving) return;
+    if (!sameRecipient(currentStudent.current, pendingSave)) return;
     const { rec, message, phone, isEditing, studentId, prevUpdate } = pendingSave;
+    dismissedWhileSaving.current = false;
     setSaving(true);
     try {
       // Firestore's setDoc() promise waits for a SERVER ack. Offline, the SDK
@@ -939,21 +1034,28 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
       // left the teacher stuck on "جاري الحفظ…" with no way out and no error.
       // So: wait a bounded time, then carry on. The write is already in the
       // SDK's queue and flushes by itself when the connection returns.
-      // The corrected previous session (if any) rides along with today's
-      // write — both are simple id-keyed upserts, so firing them together
-      // costs no extra round trip worth waiting on separately.
-      const write: Promise<void> = prevUpdate
-        ? Promise.all([
-            saveRecord(mosqueId, halaqaId, rec),
-            saveRecord(mosqueId, halaqaId, prevUpdate),
-          ]).then(() => undefined)
-        : saveRecord(mosqueId, halaqaId, rec);
-      const outcome = await raceTimeout(write, SAVE_ACK_TIMEOUT_MS);
+      // Commit a previous-assignment correction and the reviewed record together.
+      const write = saveRecord(mosqueId, halaqaId, rec, prevUpdate, pendingSave.originalPrevious);
+      const affectedIds = new Set([
+        studentId,
+        ...(editingRecordData?.studentId ? [editingRecordData.studentId] : []),
+      ]);
+      // Republishing needs a connection. Wait for acknowledgement even
+      // when the UI has already handed an offline write to the SDK.
+      const publish = () => void republishPublicStatsFor(tenant, [...affectedIds]);
+      // A conflict-checked correction is a transaction. Unlike a regular
+      // session it cannot be queued offline, so never report it as queued.
+      const outcome = prevUpdate
+        ? await write.then(() => ({ status: 'settled' as const }))
+        : await raceTimeout(write, SAVE_ACK_TIMEOUT_MS);
       if (outcome.status === 'pending') {
         // The deadline won, so this promise's eventual result is ours to
         // handle — otherwise a late rejection escapes unhandled.
         write.then(
-          () => showToast('✓ رجع النت واترفعت الجلسة'),
+          () => {
+            publish();
+            showToast('✓ رجع النت واترفعت الجلسة');
+          },
           (err) => {
             console.error('queued saveRecord failed:', err);
             showToast('⚠️ جلسة كانت مستنية النت فشلت — راجع السجل', true);
@@ -961,30 +1063,57 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
         );
         showToast('📴 النت ضعيف — الجلسة اتسجلت على الجهاز وهترفع لوحدها', true);
       } else {
+        publish();
         showToast(isEditing ? '✓ تم تحديث الجلسة' : '✓ تم الحفظ بنجاح');
       }
-      // Refresh the parent-facing projection immediately (fire-and-forget; a
-      // failure here must not block the save that already succeeded).
-      // prevUpdate.studentId is normally the same student, but selectStudent()
-      // in edit mode allows re-assigning a record to someone else — cover
-      // both ids so a corrected assignment never leaves a stale parent view.
-      const affectedIds = new Set([
-        studentId,
-        ...(prevUpdate?.studentId ? [prevUpdate.studentId] : []),
-      ]);
-      void republishPublicStatsFor(tenant, [...affectedIds]);
       // The "مسجّل بالفعل" warning reads the day's coverage snapshot, which is
       // otherwise only taken when the date changes — without this refresh the
       // student just saved could be picked again straight away with no warning.
       void groupAttendance.refresh();
+      if (dismissedWhileSaving.current) return;
+      const canSend = sameRecipient(currentStudent.current, pendingSave);
       setPendingSave(null);
       resetForm();
       if (send && phone) {
-        window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, '_blank');
+        if (canSend) {
+          window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, '_blank');
+        } else {
+          showToast(
+            outcome.status === 'pending'
+              ? 'الجلسة مستنية النت. واتساب ما اتفتحش لأن بيانات الطالب اتغيّرت.'
+              : 'تم حفظ الجلسة بدون إرسال. راجع بيانات الطالب قبل فتح واتساب.',
+            true,
+          );
+        }
       }
     } catch (err) {
       console.error('saveRecord failed:', err);
-      showToast('⚠️ فشل الحفظ — تأكد من الإنترنت وحاول تاني', true);
+      if (err instanceof Error && err.name === 'AssignmentConflictError') {
+        if (dismissedWhileSaving.current) {
+          showToast('لم يتم الحفظ. الواجب السابق اتغيّر، راجعه قبل المحاولة من جديد.', true);
+          return;
+        }
+        setPendingSave(null);
+        setConfirmDialog({
+          title: 'الواجب السابق اتغيّر',
+          message:
+            'لم يتم حفظ الجلسة. حمّل آخر نسخة وراجع التقييم من جديد. هنحتفظ بالواجب الجديد والملاحظة ونمسح تقييم الواجب القديم وتصحيحاته.',
+          confirmLabel: 'تحميل آخر نسخة',
+          destructive: true,
+          onConfirm: () => {
+            clearAssessment();
+            reloadHistory();
+            setConfirmDialog(null);
+          },
+        });
+      } else {
+        showToast(
+          prevUpdate
+            ? 'تعذّر حفظ الجلسة والتصحيح. تصحيح الواجب السابق يحتاج اتصال بالإنترنت.'
+            : '⚠️ فشل الحفظ — تأكد من الإنترنت وحاول تاني',
+          true,
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -1144,7 +1273,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
             aria-label="تاريخ الجلسة"
             class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             value={date}
-            onInput={(e) => setDate((e.target as HTMLInputElement).value)}
+            onInput={(e) => changeSessionDate(e.currentTarget)}
           />
           <span class="pointer-events-none text-[12px] font-bold text-[#0F3D2E] truncate">
             {dateDisplay || 'اختر التاريخ'}
@@ -1154,7 +1283,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
         <button
           type="button"
           class="ms-auto shrink-0 flex min-h-11 items-center gap-1 px-3 py-1.5 rounded-lg bg-[#F1ECDD] text-[12px] font-bold text-forest active:scale-95 transition-transform"
-          onClick={() => setGroupOpen(true)}
+          onClick={() => (date ? setGroupOpen(true) : showToast('اختر تاريخ الجلسة أولاً', true))}
         >
           ✅ حضور جماعي
         </button>
@@ -1177,12 +1306,13 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
               type="text"
               class="w-full border border-hairline rounded-xl px-3.5 py-3 pr-10 text-sm text-ink-dark"
               placeholder="ابحث أو اختر اسم الطالب…"
-              value={studentQuery}
+              value={selectedStudent ? getStudentName(selectedStudent) : studentQuery}
+              disabled={!!editingId && !!selectedStudentId && !selectedStudent}
               onInput={(e) => {
                 cancelStudentBlurClose();
                 setStudentQuery((e.target as HTMLInputElement).value);
                 setDropdownOpen(true);
-                if (selectedStudent) setSelectedStudent(null);
+                if (selectedStudent) setSelectedStudentId(null);
               }}
               onFocus={() => {
                 cancelStudentBlurClose();
@@ -1205,7 +1335,12 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
               <path d="M21 21l-4.3-4.3" />
             </svg>
           </div>
-          {dropdownOpen && (
+          {missingStudent && (
+            <p role="alert" class="mt-2 text-sm text-[#B24A3A]">
+              ملف الطالب مش موجود في الحلقة. مش هينفع تحفظ الجلسة أو تبعت الرسالة.
+            </p>
+          )}
+          {dropdownOpen && !(editingId && missingStudent) && (
             <div class="absolute z-10 inset-x-[18px] top-full mt-1 bg-white border border-hairline rounded-xl shadow-lg max-h-56 overflow-y-auto">
               {studentMatches.length === 0 && (
                 <div class="p-3 text-xs text-taupe">لا يوجد نتائج</div>
@@ -1240,6 +1375,17 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
               }}
             >
               فتح الجلسة الموجودة
+            </button>
+          </div>
+        )}
+
+        {(historyFailed || sourceMissing) && (
+          <div role="alert" class={cardCls + ' text-sm text-[#B24A3A]'}>
+            {historyFailed
+              ? 'تعذّر تحميل سجل الطالب.'
+              : 'الواجب المرتبط بالتقييم مش موجود. راجع السجل قبل التعديل.'}
+            <button class="mx-2 underline" onClick={reloadHistory}>
+              إعادة التحميل
             </button>
           </div>
         )}
@@ -1300,7 +1446,7 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
               <div class="text-[11px] text-taupe mt-0.5">
                 {editingId
                   ? 'تقييم هذه الجلسة'
-                  : `من جلسة ${hijriLong(evalSource.date) ? hijriLong(evalSource.date) + ' — ' : ''}${new Date(evalSource.date).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' })}`}
+                  : `من جلسة ${hijriLong(evalSource.date) ? hijriLong(evalSource.date) + ' — ' : ''}${gregorianLong(evalSource.date)}`}
               </div>
             </div>
 
@@ -1659,9 +1805,16 @@ export function RecordScreen({ editRecord = null, onEditConsumed }: Props = {}) 
         <WhatsAppModal
           message={pendingSave.message}
           phone={pendingSave.phone}
+          recipientChanged={!sameRecipient(selectedStudent, pendingSave)}
+          legacyStudent={
+            editingRecordData && !editingRecordData.studentId ? pendingSave.rec.student : undefined
+          }
           busy={saving}
           isEditing={pendingSave.isEditing}
-          onBack={() => setPendingSave(null)}
+          onBack={() => {
+            dismissedWhileSaving.current = saving;
+            setPendingSave(null);
+          }}
           onSaveOnly={() => commitPendingSave(false)}
           onSaveAndSend={() => commitPendingSave(true)}
         />

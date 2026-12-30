@@ -4,7 +4,7 @@ import {
   getDocs,
   setDoc,
   updateDoc,
-  deleteDoc,
+  runTransaction,
   onSnapshot,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -67,10 +67,36 @@ export function updateStudent(
   return updateDoc(studentDocRef(mosqueId, halaqaId, studentId), patch);
 }
 
+/** Requires a connection. Firestore retries if another device changes the student.
+ * Return the committed version so undo restores exactly what was deleted. */
 export function deleteStudent(
   mosqueId: string,
   halaqaId: string,
   studentId: string,
-): Promise<void> {
-  return deleteDoc(studentDocRef(mosqueId, halaqaId, studentId));
+  expectedToken: string | undefined,
+): Promise<Student> {
+  const ref = studentDocRef(mosqueId, halaqaId, studentId);
+  return runTransaction(db, async (tx) => {
+    const current = (await tx.get(ref)).data();
+    if (!current || current.parentToken !== expectedToken) {
+      throw new Error('Student or parent link changed');
+    }
+    if (expectedToken !== undefined) {
+      if (!expectedToken || typeof expectedToken !== 'string' || expectedToken.includes('/')) {
+        throw new Error('Invalid parent link');
+      }
+      const page = doc(db, 'publicStats', expectedToken);
+      const stats = (await tx.get(page)).data();
+      if (
+        stats &&
+        ((stats.mosqueId ?? 'altayseer') !== mosqueId ||
+          (stats.halaqaId !== undefined && stats.halaqaId !== halaqaId))
+      ) {
+        throw new Error('Parent link belongs to another group');
+      }
+      tx.delete(page);
+    }
+    tx.delete(ref);
+    return { ...current, id: ref.id };
+  });
 }

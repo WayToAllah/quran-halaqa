@@ -101,6 +101,9 @@ export interface TajweedEval {
 export interface SessionRecord {
   id: string;
   studentId?: string;
+  /** Assignment this session assessed. Omitted on older sessions, which
+   * infer the source by date. Null explicitly means there was no source. */
+  gradedRecordId?: string | null;
   /** Display-name snapshot at save time; studentId is authoritative for matching. */
   student?: string;
   date: string; // 'YYYY-MM-DD', local (Cairo) time
@@ -201,6 +204,9 @@ export interface PublicStats {
   } | null;
   recentSessions: Array<{
     date: string;
+    /** Explicit source if the recitation no longer matches the adjacent row.
+     * Never expose internal document IDs on a parent's page. */
+    recited?: { newLoh: SuraAssignment[]; newMadi: SuraAssignment[] } | null;
     /** `marksLink`: the mushaf page with that session's red-marked words, when
      * the teacher marked any. The parent page shows it as a button, so the
      * WhatsApp message no longer has to carry the long link itself. */

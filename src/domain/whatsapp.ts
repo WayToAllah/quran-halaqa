@@ -3,6 +3,7 @@ import { CHILD_STATS_BASE_URL } from '../config';
 import { hasScore, scoreName, scoreToStars } from './scoring';
 import { extractAssignedSuras } from './record';
 import { joinSuraNames, ayahRange } from './suras';
+import { gregorianStr } from './dates';
 import { toWesternDigits } from './text';
 
 /**
@@ -93,7 +94,7 @@ export function buildWhatsAppMessage(
   const nl = '\n';
   const firstName = (rec.student || '').split(' ')[0] || 'الطالب';
   const dateStr = rec.date
-    ? new Date(rec.date).toLocaleDateString('ar-EG', {
+    ? gregorianStr(rec.date, {
         weekday: 'long',
         day: 'numeric',
         month: 'long',

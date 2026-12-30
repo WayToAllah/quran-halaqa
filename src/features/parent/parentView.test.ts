@@ -604,6 +604,17 @@ describe('buildSessions — evaluation vs new homework', () => {
     expect(s.newMadi).toContain('البقرة');
   });
 
+  it('honors an explicit recitation or missing source ahead of adjacent homework', () => {
+    const stats = twoSessions();
+    stats.recentSessions[0].recited = {
+      newLoh: [{ sura: 'الناس' }],
+      newMadi: [{ sura: 'الفلق' }],
+    };
+    expect(buildSessions(stats)[0]).toMatchObject({ recitedLoh: 'الناس', recitedMadi: 'الفلق' });
+    stats.recentSessions[0].recited = null;
+    expect(buildSessions(stats)[0]).toMatchObject({ recitedLoh: null, recitedMadi: null });
+  });
+
   it('has nothing recited for the first session a student ever had', () => {
     // Oldest row: no earlier session exists, so nothing had been assigned yet.
     const s = buildSessions(twoSessions())[1];

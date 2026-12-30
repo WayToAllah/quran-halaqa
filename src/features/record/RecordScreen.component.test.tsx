@@ -15,6 +15,7 @@ const students: Student[] = [
 // Controllable so a test can simulate students arriving AFTER edit mode starts.
 let studentsForHook: Student[] = students;
 
+const saveGroupMock = vi.fn().mockResolvedValue(undefined);
 const saveRecordMock = vi.fn().mockResolvedValue(undefined);
 let previousSessionForS1: SessionRecord | null = null;
 let previousSessionLoading = false;
@@ -30,6 +31,7 @@ vi.mock('../../hooks/usePreviousSession', () => ({
 }));
 const getRecordsByDateMock = vi.fn().mockResolvedValue([]);
 vi.mock('../../data/records.repo', () => ({
+  saveGroupAttendance: (...args: unknown[]) => saveGroupMock(...args),
   saveRecord: (...args: unknown[]) => saveRecordMock(...args),
   getRecordsByDate: (...args: unknown[]) => getRecordsByDateMock(...args),
 }));
@@ -685,6 +687,7 @@ describe('RecordScreen — group attendance sheet', () => {
     await userEvent.click(screen.getByRole('button', { name: /حفظ الحضور/ }));
     expect(await screen.findByText('اختر طالباً واحداً على الأقل')).toBeInTheDocument();
     expect(saveRecordMock).not.toHaveBeenCalled();
+    expect(saveGroupMock).not.toHaveBeenCalled();
     // The sheet must NOT close on a rejected save, or the teacher silently
     // loses the checklist they were part-way through.
     expect(screen.getByRole('dialog', { name: 'تسجيل حضور جماعي' })).toBeInTheDocument();
@@ -699,13 +702,43 @@ describe('RecordScreen — group attendance sheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'تحديد الكل / إلغاء' })); // selects only eligible (محمد)
 
     await userEvent.click(screen.getByRole('button', { name: /حفظ الحضور/ }));
-    await waitFor(() => expect(saveRecordMock).toHaveBeenCalledTimes(1));
-    const savedRecord = saveRecordMock.mock.calls[0][2];
-    expect(savedRecord.studentId).toBe('s_2');
-    expect(savedRecord.attendance_only).toBe(true);
+    await waitFor(() => expect(saveGroupMock).toHaveBeenCalledTimes(1));
+    expect(saveGroupMock.mock.calls[0][2]).toBe(localDateStr());
+    expect(saveGroupMock.mock.calls[0][3]).toEqual([expect.objectContaining({ id: 's_2' })]);
+    expect(saveRecordMock).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'تسجيل حضور جماعي' })).not.toBeInTheDocument(),
     );
+  });
+
+  it('rechecks a stale checklist so a second teacher does not duplicate legacy attendance or a session', async () => {
+    await openGroupSheet();
+    await userEvent.click(await screen.findByRole('button', { name: /تحديد الكل/ }));
+    getRecordsByDateMock.mockResolvedValueOnce([
+      { id: 'att_123', date: localDateStr(), studentId: 's_1', attendance_only: true },
+      { id: 'r_123', date: localDateStr(), studentId: 's_2' },
+    ]);
+    await userEvent.click(screen.getByRole('button', { name: /حفظ الحضور/ }));
+    expect(await screen.findByText('تم تسجيل حضور الطلاب المحددين بالفعل')).toBeInTheDocument();
+    expect(saveGroupMock).not.toHaveBeenCalled();
+    expect(saveRecordMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'تسجيل حضور جماعي' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the checklist on failure and filters out anyone already saved before retry', async () => {
+    await openGroupSheet();
+    await userEvent.click(await screen.findByRole('button', { name: /تحديد الكل/ }));
+    saveGroupMock.mockRejectedValueOnce(new Error('failed batch'));
+    await userEvent.click(screen.getByRole('button', { name: /حفظ الحضور/ }));
+    expect(await screen.findByText(/تعذر حفظ الحضور/)).toBeInTheDocument();
+    expect(screen.getByText('2 محدد')).toBeInTheDocument();
+    expect(saveGroupMock.mock.calls[0][3]).toHaveLength(2);
+    getRecordsByDateMock.mockResolvedValueOnce([
+      { id: 'r_123', date: localDateStr(), studentId: 's_2' },
+    ]);
+    await userEvent.click(screen.getByRole('button', { name: /حفظ الحضور/ }));
+    await waitFor(() => expect(saveGroupMock).toHaveBeenCalledTimes(2));
+    expect(saveGroupMock.mock.calls[1][3]).toEqual([expect.objectContaining({ id: 's_1' })]);
   });
 
   it('dismissing the sheet does not lose the checklist selection', async () => {

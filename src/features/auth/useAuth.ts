@@ -55,34 +55,42 @@ export function useAuth(): AuthState {
   const [user, setUser] = useState<User | null>(null);
   const [member, setMember] = useState<MosqueMember | null>(null);
   const [offlineSession, setOfflineSession] = useState(false);
-  const [retryTick, setRetryTick] = useState(0);
   // The signed-in user, so a retry can re-check without waiting for another
   // auth state change (which will not come — the session is already valid).
   const userRef = useRef<User | null>(null);
+  // Membership reads can't be cancelled. Only the newest check may update
+  // the gate or the device cache, even when two checks share the same uid.
+  const latestCheck = useRef(0);
 
   const check = useCallback(
-    async (u: User) => {
+    async (u: User | null) => {
+      const id = ++latestCheck.current;
+      setMember(null);
+      setOfflineSession(false);
+      if (!u) {
+        setStatus('signed-out');
+        return;
+      }
       setStatus('checking-membership');
       try {
         const m = await getMembership(mosqueId, u.uid);
+        if (id !== latestCheck.current) return;
         if (m && (m.role !== 'teacher' || m.halaqaIds?.includes(halaqaId))) {
           rememberMembership(mosqueId, u.uid, m);
           setMember(m);
-          setOfflineSession(false);
           setStatus('ready');
         } else {
           // An authoritative "no" — drop any local record so it can't outlive
           // the access it was recording.
           forgetMembership(mosqueId, u.uid);
-          setMember(null);
           setStatus('denied');
         }
       } catch (err) {
+        if (id !== latestCheck.current) return;
         const failure = classifyMembershipError(err, navigator.onLine);
         if (failure === 'denied') {
           console.error('membership denied:', err);
           forgetMembership(mosqueId, u.uid);
-          setMember(null);
           setStatus('denied');
           return;
         }
@@ -96,7 +104,6 @@ export function useAuth(): AuthState {
           setOfflineSession(true);
           setStatus('ready');
         } else {
-          setMember(null);
           setStatus('unreachable');
         }
       }
@@ -105,31 +112,32 @@ export function useAuth(): AuthState {
   );
 
   useEffect(() => {
+    let active = true;
     const unsubscribe = onAuthStateChanged(auth, (u) => {
+      if (!active) return;
       userRef.current = u;
       setUser(u);
-      if (!u) {
-        setMember(null);
-        setOfflineSession(false);
-        setStatus('signed-out');
-        return;
-      }
       void check(u);
     });
-    return unsubscribe;
+    return () => {
+      active = false;
+      latestCheck.current++;
+      userRef.current = null;
+      unsubscribe();
+    };
+  }, [check]);
+
+  const retryMembership = useCallback(() => {
+    if (userRef.current) void check(userRef.current);
   }, [check]);
 
   useEffect(() => {
     if (status !== 'ready' || !user || !member || !member.email) return;
-    return watchAssignment(mosqueId, user.uid, member, () => setRetryTick((n) => n + 1));
-  }, [status, user, member, mosqueId]);
-
-  // A retry re-runs the check against the session already in hand.
-  useEffect(() => {
-    if (retryTick === 0) return;
-    const u = userRef.current;
-    if (u) void check(u);
-  }, [retryTick, check]);
+    const id = latestCheck.current;
+    return watchAssignment(mosqueId, user.uid, member, () => {
+      if (id === latestCheck.current) retryMembership();
+    });
+  }, [status, user, member, mosqueId, retryMembership]);
 
   return {
     status,
@@ -153,6 +161,6 @@ export function useAuth(): AuthState {
     resetPassword: async (email) => {
       await sendPasswordResetEmail(auth, email);
     },
-    retryMembership: () => setRetryTick((n) => n + 1),
+    retryMembership,
   };
 }

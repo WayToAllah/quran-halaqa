@@ -19,43 +19,68 @@ export function isRepeatGrade(o: ScoreEval | null | undefined): boolean {
   return hasScore(o) && scoreName(o.score) === 'إعادة';
 }
 
-/**
- * Which sessions' assignments were later graded إعادة, keyed by record id.
- *
- * A session's newLoh/newMadi is recited and graded at the student's NEXT
- * session, so the verdict on an assignment sits on a different record than
- * the assignment itself — the same linkage findPreviousSession() walks, taken
- * forwards instead of back. Records are grouped per student first: "the next
- * session" only means anything inside one student's own history.
- *
- * `false` covers both "passed" and "not graded yet". Ungraded work is
- * deliberately not treated as failed — the newest assignment simply hasn't
- * been recited, and dropping it would make every total lag a session behind.
- */
+/** The assignment each session assessed, keyed by the grading session's id.
+ * Entries are emitted oldest first. Only legacy records infer their source
+ * from adjacency. An explicit link needs an earlier, dated session belonging
+ * to the same student id, even when only part of the log is loaded. */
+export function assignmentSources(records: SessionRecord[]): Map<string, SessionRecord> {
+  const sources = new Map<string, SessionRecord>();
+  const seen = new Map<string, SessionRecord>();
+  const previous = new Map<string, SessionRecord>();
+  const sessions = records.filter((r) => !r.attendance_only).sort((a, b) => byNewest(b, a));
+  for (const r of sessions) {
+    const key = r.studentId ? 'id:' + r.studentId : 'name:' + (r.student ?? '');
+    if (r.gradedRecordId === undefined) {
+      const prev = previous.get(key);
+      if (prev) sources.set(r.id, prev);
+    } else if (r.gradedRecordId && r.studentId && r.date) {
+      const source = seen.get(r.gradedRecordId);
+      if (source?.date && source.studentId === r.studentId && byNewest(source, r) > 0) {
+        sources.set(r.id, source);
+      }
+    }
+    previous.set(key, r);
+    seen.set(r.id, r);
+  }
+  return sources;
+}
+
+/** Latest recorded verdict per assignment and side. A missing grade leaves
+ * that side unchanged. Unassessed work is never flagged as a failure. */
 export function assignmentsGradedRepeat(
   records: SessionRecord[],
+  sources = assignmentSources(records),
 ): Map<string, { loh: boolean; madi: boolean }> {
-  const byStudent = new Map<string, SessionRecord[]>();
+  const out = new Map<string, { loh: boolean; madi: boolean }>();
+  const byId = new Map<string, SessionRecord>();
   for (const r of records) {
     if (r.attendance_only) continue;
-    const key = r.studentId || r.student || '';
-    const list = byStudent.get(key);
-    if (list) list.push(r);
-    else byStudent.set(key, [r]);
+    byId.set(r.id, r);
+    out.set(r.id, { loh: false, madi: false });
   }
-
-  const out = new Map<string, { loh: boolean; madi: boolean }>();
-  for (const recs of byStudent.values()) {
-    const oldestFirst = [...recs].sort((a, b) => byNewest(b, a));
-    oldestFirst.forEach((r, i) => {
-      const grader = oldestFirst[i + 1];
-      out.set(r.id, {
-        loh: isRepeatGrade(grader?.loh),
-        madi: isRepeatGrade(grader?.madi),
-      });
-    });
+  for (const [id, source] of sources) {
+    const grader = byId.get(id);
+    const verdict = out.get(source.id);
+    if (!grader || !verdict) continue;
+    if (hasScore(grader.loh)) verdict.loh = isRepeatGrade(grader.loh);
+    if (hasScore(grader.madi)) verdict.madi = isRepeatGrade(grader.madi);
   }
   return out;
+}
+
+/** Only work done before the selected point in time belongs in an assessment.
+ * New sessions follow the other sessions on their day. A moved edit keeps its
+ * original creation-time tie breaker, but uses the newly selected date. */
+export function historyBeforeSession(
+  records: SessionRecord[],
+  date: string,
+  editingId?: string,
+): SessionRecord[] {
+  if (!date) return [];
+  const cutoff = editingId ? { id: editingId, date } : null;
+  return records.filter(
+    (r) => r.date && r.id !== editingId && (cutoff ? byNewest(r, cutoff) > 0 : r.date <= date),
+  );
 }
 
 /**
@@ -80,6 +105,9 @@ export function findPreviousSession(
   if (excludeRecordId) {
     const editingRec = allRecords.find((r) => r.id === excludeRecordId);
     if (editingRec) {
+      if (editingRec.gradedRecordId !== undefined) {
+        return assignmentSources(recs).get(editingRec.id) ?? null;
+      }
       recs = recs.filter((r) => r.id !== excludeRecordId && byNewest(r, editingRec) > 0);
     }
   }
@@ -261,22 +289,8 @@ export function validateAyahRange(suraName: string, from: string, to: string): A
   return errors;
 }
 
-/**
- * The session that grades `target`'s assignment, if one exists.
- *
- * A session's newLoh/newMadi is recited and marked at the student's NEXT
- * session — the two records are a pair, joined only by "same student, next in
- * time". Deleting `target` therefore does not just remove one row: it leaves
- * that next session holding a score for an assignment that no longer exists,
- * and the evaluation card then silently re-points at an OLDER session, so the
- * mark ends up displayed against work the child was never given. This is how
- * the historical orphaned-session cases arose, and there was nothing warning
- * the teacher at the moment of deleting.
- *
- * Returns null when nothing is at stake: `target` handed out no assignment,
- * or the next session hasn't been marked yet (so nothing depends on it).
- * Attendance-only rows neither carry assignments nor grade them.
- */
+/** The latest session whose marks depend on this assignment, for the
+ * warning shown before deleting it. */
 export function sessionGrading(
   target: Pick<SessionRecord, 'id' | 'date' | 'studentId' | 'attendance_only'> & {
     newLoh?: SuraAssignment[];
@@ -293,21 +307,14 @@ export function sessionGrading(
     extractAssignedSuras(target.newMadi, undefined).length > 0;
   if (!assigned) return null;
 
-  // The next session in time for this student — byNewest puts newest first,
-  // so the last of the strictly-later ones is the immediate successor.
-  const later = all
-    .filter(
-      (r) =>
-        r.id !== target.id &&
-        r.studentId === target.studentId &&
-        !r.attendance_only &&
-        byNewest(r, target) < 0,
-    )
-    .sort(byNewest);
-  const next = later[later.length - 1];
-  if (!next) return null;
-
-  return hasScore(next.loh) || hasScore(next.madi) ? next : null;
+  const sessions = all.filter((r) => r.studentId === target.studentId);
+  const sources = assignmentSources(sessions);
+  let grader: SessionRecord | null = null;
+  for (const r of sessions) {
+    if (sources.get(r.id)?.id !== target.id || !(hasScore(r.loh) || hasScore(r.madi))) continue;
+    if (!grader || byNewest(r, grader) < 0) grader = r;
+  }
+  return grader;
 }
 
 /**

@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/preact';
+import { act, render, screen, waitFor, cleanup, fireEvent } from '@testing-library/preact';
+import type { MosqueMember } from '../../types';
 
 const getMembershipMock = vi.fn();
+const watchAssignmentMock = vi.fn();
 let authCallback: ((u: unknown) => void) | null = null;
 
 vi.mock('../../data/firebase', () => ({ auth: {}, db: {} }));
@@ -16,6 +18,7 @@ vi.mock('firebase/auth', () => ({
 }));
 vi.mock('../../data/mosques.repo', () => ({
   getMembership: (...args: unknown[]) => getMembershipMock(...args),
+  watchAssignment: (...args: unknown[]) => watchAssignmentMock(...args),
 }));
 
 const { useAuth } = await import('./useAuth');
@@ -25,6 +28,8 @@ function Probe() {
   return (
     <div>
       <span data-testid="status">{auth.status}</span>
+      <span data-testid="uid">{auth.user?.uid}</span>
+      <span data-testid="role">{auth.member?.role}</span>
       <span data-testid="offline">{auth.offlineSession ? 'stale' : 'live'}</span>
       <button onClick={() => auth.retryMembership()}>retry</button>
     </div>
@@ -58,6 +63,17 @@ async function signIn() {
   render(<Probe />);
   await waitFor(() => expect(authCallback).toBeTruthy());
   authCallback!(USER);
+}
+
+function delayNextCheck() {
+  let resolve!: (member: MosqueMember | null) => void;
+  let reject!: (error: Error) => void;
+  const pending = new Promise<MosqueMember | null>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  getMembershipMock.mockReturnValueOnce(pending);
+  return { resolve, reject };
 }
 
 describe('useAuth — membership outcomes', () => {
@@ -123,5 +139,94 @@ describe('useAuth — membership outcomes', () => {
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'));
     authCallback!(null);
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signed-out'));
+  });
+});
+
+describe('useAuth — overlapping membership checks', () => {
+  it('stays signed out when an earlier confirmation arrives late', async () => {
+    const pending = delayNextCheck();
+    await signIn();
+    await waitFor(() =>
+      expect(screen.getByTestId('status')).toHaveTextContent('checking-membership'),
+    );
+    act(() => authCallback!(null));
+    await act(async () => pending.resolve({ role: 'admin' }));
+    expect(screen.getByTestId('status')).toHaveTextContent('signed-out');
+    expect(screen.getByTestId('uid')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('role')).toBeEmptyDOMElement();
+    expect(localStorage.getItem(CACHE_KEY)).toBeNull();
+  });
+
+  it('does not grant a denied account the previous account’s delayed membership', async () => {
+    const pending = delayNextCheck();
+    await signIn();
+    getMembershipMock.mockResolvedValueOnce(null);
+    await act(async () => authCallback!({ uid: 'uid_2' }));
+    expect(screen.getByTestId('status')).toHaveTextContent('denied');
+
+    await act(async () => pending.resolve({ role: 'owner' }));
+    expect(screen.getByTestId('uid')).toHaveTextContent('uid_2');
+    expect(screen.getByTestId('role')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('status')).toHaveTextContent('denied');
+    expect(localStorage.getItem(CACHE_KEY)).toBeNull();
+  });
+
+  it('clears an offline session while checking another account', async () => {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ role: 'owner' }));
+    getMembershipMock.mockRejectedValueOnce(fbError('unavailable'));
+    await signIn();
+    await waitFor(() => expect(screen.getByTestId('offline')).toHaveTextContent('stale'));
+    const pending = delayNextCheck();
+    act(() => authCallback!({ uid: 'uid_2' }));
+    expect(screen.getByTestId('status')).toHaveTextContent('checking-membership');
+    expect(screen.getByTestId('role')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('offline')).toHaveTextContent('live');
+    await act(async () => pending.resolve(null));
+    expect(screen.getByTestId('status')).toHaveTextContent('denied');
+  });
+
+  it('keeps a successful retry and its cache when the original request rejects', async () => {
+    const pending = delayNextCheck();
+    await signIn();
+    getMembershipMock.mockResolvedValueOnce({ role: 'owner' });
+    fireEvent.click(screen.getByText('retry'));
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'));
+
+    await act(async () => pending.reject(fbError('permission-denied')));
+    expect(screen.getByTestId('status')).toHaveTextContent('ready');
+    expect(screen.getByTestId('role')).toHaveTextContent('owner');
+    expect(localStorage.getItem(CACHE_KEY)).toContain('owner');
+  });
+
+  it('rechecks a changed assignment and ignores later callbacks from the old watcher', async () => {
+    const teacher = { role: 'teacher', email: 'teacher@example.com', halaqaIds: ['main'] };
+    const unsubscribe = vi.fn();
+    watchAssignmentMock.mockReturnValueOnce(unsubscribe);
+    getMembershipMock.mockResolvedValueOnce(teacher);
+    await signIn();
+    await waitFor(() => expect(watchAssignmentMock).toHaveBeenCalledOnce());
+    const changed = watchAssignmentMock.mock.calls[0][3];
+
+    const pending = delayNextCheck();
+    act(() => changed());
+    expect(screen.getByTestId('status')).toHaveTextContent('checking-membership');
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    getMembershipMock.mockResolvedValueOnce({ role: 'owner' });
+    await act(async () => authCallback!({ uid: 'uid_2' }));
+    act(() => changed());
+    await act(async () => pending.resolve(null));
+
+    expect(getMembershipMock).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('uid')).toHaveTextContent('uid_2');
+    expect(screen.getByTestId('status')).toHaveTextContent('ready');
+    expect(screen.getByTestId('role')).toHaveTextContent('owner');
+  });
+
+  it('ignores a response after the tenant shell unmounts', async () => {
+    const pending = delayNextCheck();
+    await signIn();
+    cleanup();
+    await act(async () => pending.resolve({ role: 'owner' }));
+    expect(localStorage.getItem(CACHE_KEY)).toBeNull();
   });
 });

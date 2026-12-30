@@ -1,67 +1,68 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { getAllRecordsForStudent } from '../data/records.repo';
-import { findPreviousSession } from '../domain/record';
-import { buildMushafBook, type MushafBook } from '../domain/mushafBook';
+import { findPreviousSession, historyBeforeSession } from '../domain/record';
+import { buildMushafBook } from '../domain/mushafBook';
+import { localDateStr } from '../domain/dates';
 import type { SessionRecord, Student } from '../types';
 
-/**
- * The student's previous session — the one whose newLoh/newMadi assignment
- * today's evaluation scores are grading.
- *
- * `excludeRecordId` matters when editing: pass the id of the record being
- * edited so "previous" means the session chronologically BEFORE it, not the
- * edited record itself. Without this, editing a session made its own
- * assignment show up in the evaluation card (duplicating the new-assignment
- * section right below it). In new-session mode leave it undefined to get the
- * student's most recent session.
- */
+/** Fetch once per selection. Date changes re-slice the same history for both
+ * the assignment and the marked mushaf. Never show the last pupil's answer
+ * while the new one is loading, even on a slow connection. */
 export function usePreviousSession(
   mosqueId: string,
   halaqaId: string,
   student: Student | null,
-  excludeRecordId?: string,
+  editingId?: string,
+  date = localDateStr(),
 ) {
-  // The answer is kept with the request it answers. Switching students used to
-  // leave the LAST student's session in place until the new one's records
-  // arrived — long enough for the auto-fill to write that student's next loh
-  // into the new student's rows (and the evaluation card, mushaf ward and
-  // WhatsApp message to show the wrong assignment). Now a stale answer is
-  // simply not returned.
-  const key = student ? `${mosqueId}|${halaqaId}|${student.id}|${excludeRecordId ?? ''}` : null;
-  const [answer, setAnswer] = useState<{
-    key: string;
-    prev: SessionRecord | null;
-    book: MushafBook | null;
-  } | null>(null);
-
+  const [revision, setRevision] = useState(0);
+  const key = student
+    ? JSON.stringify([mosqueId, halaqaId, student.id, editingId, revision])
+    : null;
+  const [answer, setAnswer] = useState<{ key: string; records: SessionRecord[] | null } | null>(
+    null,
+  );
   useEffect(() => {
-    if (!student || !key) return;
+    setAnswer(null);
+    if (!key || !student) return;
     let cancelled = false;
     getAllRecordsForStudent(mosqueId, halaqaId, student.id)
       .then((records) => {
-        if (cancelled) return;
-        setAnswer({
-          key,
-          prev: findPreviousSession(student, records, excludeRecordId),
-          // The student's mushaf from the sessions before this one, so the
-          // viewer opens with every earlier red word already showing.
-          book: buildMushafBook(student, records, excludeRecordId),
-        });
+        if (!cancelled) setAnswer({ key, records });
       })
       .catch((err) => {
         console.error('usePreviousSession failed:', err);
-        if (!cancelled) setAnswer({ key, prev: null, book: null });
+        if (!cancelled) setAnswer({ key, records: null });
       });
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  const current = key !== null && answer?.key === key;
-  return {
-    prev: current ? answer!.prev : null,
-    book: current ? answer!.book : null,
-    loading: key !== null && !current,
-  };
+  const records = key && answer?.key === key ? answer.records : undefined;
+  const result = useMemo(() => {
+    if (!student || !records)
+      return { prev: null, book: null, loading: !!student && records === undefined };
+    const edited = editingId ? records.find((r) => r.id === editingId) : null;
+    const history = historyBeforeSession(records, date, editingId);
+    // Preserve the assignment originally assessed if an intermediate
+    // session was added later. A date move needs a fresh predecessor.
+    const previousOn = (nextDate: string) => {
+      if (edited && edited.date === nextDate)
+        return findPreviousSession(student, records, editingId);
+      return findPreviousSession(
+        student,
+        nextDate === date ? history : historyBeforeSession(records, nextDate, editingId),
+      );
+    };
+    const prev = previousOn(date);
+    return {
+      prev,
+      book: buildMushafBook(student, history),
+      loading: false,
+      previousOn,
+      sourceMissing: edited?.date === date && !!edited.gradedRecordId && !prev,
+    };
+  }, [student, records, date, editingId]);
+  return { ...result, failed: records === null, reload: () => setRevision((n) => n + 1) };
 }

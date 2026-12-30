@@ -3,6 +3,7 @@ import {
   isRepeatGrade,
   assignmentsGradedRepeat,
   findPreviousSession,
+  historyBeforeSession,
   extractAssignedSuras,
   validateAyahRange,
   isRowComplete,
@@ -17,6 +18,25 @@ import {
 import type { SessionRecord, Student } from '../types';
 
 const zaid: Student = { id: 's_1', name: 'زيد احمد' };
+
+describe('historyBeforeSession', () => {
+  const records = [
+    { id: 'r_1', date: '2026-05-02' },
+    { id: 'r_2', date: '2026-05-01' },
+    { id: 'r_3', date: '2026-05-02' },
+    { id: 'r_4', date: '2026-05-03' },
+  ];
+
+  it('includes same-day sessions for a new record, never the future', () => {
+    expect(historyBeforeSession(records, '2026-05-02')).toEqual(records.slice(0, 3));
+    expect(historyBeforeSession(records, '')).toEqual([]);
+  });
+
+  it('uses the new date and the original time when moving a session and always excludes itself', () => {
+    expect(historyBeforeSession(records, '2026-05-02', 'r_2')).toEqual([records[0]]);
+    expect(historyBeforeSession(records, '2026-05-01', 'r_1')).toEqual([]);
+  });
+});
 
 describe('findPreviousSession', () => {
   const records: SessionRecord[] = [

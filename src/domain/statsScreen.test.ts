@@ -843,6 +843,16 @@ describe('detectMemorizationDirection', () => {
     newLoh: [{ sura, from: '1', to: '5' }],
   });
 
+  it.each([
+    ['الناس', 'descending'],
+    ['الفلق', 'descending'],
+    ['البقرة', 'ascending'],
+  ])('recognizes the opening move from الفاتحة to %s', (next, expected) => {
+    expect(
+      detectMemorizationDirection([r('a', '2026-01-03', 'الفاتحة'), r('b', '2026-01-07', next)]),
+    ).toBe(expected);
+  });
+
   it('reads moves to lower sura numbers as the halaqa default order', () => {
     expect(
       detectMemorizationDirection([r('a', '2026-05-01', 'الحاقة'), r('b', '2026-06-01', 'الملك')]),
@@ -930,6 +940,51 @@ describe('computeLohSpan — only what has actually been recited', () => {
     date,
     ...(assign ? { newLoh: [{ sura: assign[0], from: assign[1], to: assign[2] }] } : {}),
     ...(grade === null ? {} : { loh: { score: grade } }),
+  });
+
+  it('counts just page 1 after الفاتحة and الناس, even with a later grade outside the filter', () => {
+    const recs = [
+      sess('r1', '2026-01-03', ['الفاتحة', '1', '7'], null),
+      sess('r2', '2026-01-07', ['الناس', '1', '6'], 95),
+      sess('r3', '2026-02-09', ['الفلق', '1', '5'], 99),
+    ];
+    for (const period of ['all', '2026-01', { to: '2026-02-01' }]) {
+      expect(computeLohSpan(st, recs, period)).toMatchObject({
+        direction: 'descending',
+        startPos: 1,
+        endPos: 13,
+        pages: 1,
+      });
+      expect(computeTopPages([st], recs, 3, period)[0].pages).toBe(1);
+    }
+  });
+
+  it('uses the same direction across periods and ignores a pending change of direction', () => {
+    const recs = [
+      sess('r1', '2026-01-03', ['البقرة', '1', '5'], null),
+      sess('r2', '2026-02-07', ['آل عمران', '1', '9'], 95),
+      sess('r3', '2026-03-09', ['البقرة', '1', '5'], 99),
+    ];
+    for (const period of ['all', '2026-02', { from: '2026-02-01' }]) {
+      expect(computeLohSpan(st, recs, period)).toMatchObject({
+        direction: 'ascending',
+        endLabel: 'آل عمران ٩',
+        reversed: false,
+      });
+    }
+  });
+
+  it('orders grades and direction by creation time when two sessions share a date', () => {
+    const recs = [
+      sess('r_200_n', '2026-01-03', ['الناس', '1', '6'], 95),
+      sess('r_100_f', '2026-01-03', ['الفاتحة', '1', '7'], null),
+      sess('r_300_g', '2026-01-04', null, 99),
+    ];
+    expect(computeLohSpan(st, recs)).toMatchObject({
+      startLabel: 'الفاتحة ١',
+      endLabel: 'الناس ٦',
+      pages: 1,
+    });
   });
 
   it('ignores the closing assignment, which has not been recited yet', () => {

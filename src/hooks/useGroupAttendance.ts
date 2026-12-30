@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
-import { getRecordsByDate, saveRecord } from '../data/records.repo';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { getRecordsByDate, saveGroupAttendance } from '../data/records.repo';
 import { republishPublicStatsFor } from '../data/publishStats';
 import { getStudentName, studentHasRecordOnDate } from '../domain/students';
-import { genId } from '../domain/ids';
 import { useTenant } from '../features/tenant/TenantContext';
 import type { SessionRecord, Student } from '../types';
 
@@ -19,17 +18,13 @@ export function useGroupAttendance(date: string, students: Student[]) {
   const [dayRecords, setDayRecords] = useState<SessionRecord[] | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
 
+  const revision = useRef(0);
   useEffect(() => {
-    let cancelled = false;
     setDayRecords(null);
     setChecked(new Set());
-    getRecordsByDate(mosqueId, halaqaId, date)
-      .then((recs) => {
-        if (!cancelled) setDayRecords(recs);
-      })
-      .catch((err) => console.error('getRecordsByDate failed:', err));
+    if (date) void refresh();
     return () => {
-      cancelled = true;
+      revision.current++;
     };
   }, [date, mosqueId, halaqaId]);
 
@@ -39,7 +34,9 @@ export function useGroupAttendance(date: string, students: Student[]) {
    * sitting drew no warning at all. */
   async function refresh() {
     try {
-      setDayRecords(await getRecordsByDate(mosqueId, halaqaId, date));
+      const request = ++revision.current;
+      const records = await getRecordsByDate(mosqueId, halaqaId, date);
+      if (revision.current === request) setDayRecords(records);
     } catch (err) {
       console.error('getRecordsByDate failed:', err);
     }
@@ -83,31 +80,32 @@ export function useGroupAttendance(date: string, students: Student[]) {
       return false;
     }
     try {
-      await Promise.all(
-        toSave.map((s) =>
-          saveRecord(mosqueId, halaqaId, {
-            id: genId('att'),
-            studentId: s.id,
-            student: getStudentName(s),
-            date,
-            attendance_only: true,
-            note: '',
-          }),
-        ),
-      );
-      showToast(`✓ تم تسجيل حضور ${toSave.length} طالب`);
-      void republishPublicStatsFor(
-        tenant,
-        toSave.map((s) => s.id),
-      );
-      // Refresh day coverage so the just-saved students immediately show as
-      // "مسجّل بالفعل" instead of staying checkable until the next date change.
-      await refresh();
-      setChecked(new Set());
+      // A second teacher may have recorded individual sessions or legacy
+      // attendance since this sheet opened. Stable check-in keys also cover
+      // the race where both teachers complete this read before either writes.
+      const request = revision.current;
+      const latest = await getRecordsByDate(mosqueId, halaqaId, date);
+      if (request !== revision.current) return false;
+      const remaining = toSave.filter((s) => !studentHasRecordOnDate(s, date, latest));
+      if (remaining.length) {
+        await saveGroupAttendance(mosqueId, halaqaId, date, remaining);
+        showToast(`✓ تم تسجيل حضور ${remaining.length} طالب`);
+        void republishPublicStatsFor(
+          tenant,
+          remaining.map((s) => s.id),
+        );
+        if (revision.current !== request) return true;
+        setChecked(new Set());
+        await refresh();
+      } else {
+        setDayRecords(latest);
+        setChecked(new Set());
+        showToast('تم تسجيل حضور الطلاب المحددين بالفعل');
+      }
       return true;
     } catch (err) {
       console.error('saveGroupAttendance failed:', err);
-      showToast('⚠️ فشل حفظ بعض السجلات — تأكد من الإنترنت', true);
+      showToast('⚠️ تعذر حفظ الحضور — تأكد من الإنترنت', true);
       return false;
     }
   }

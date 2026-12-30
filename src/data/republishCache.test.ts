@@ -12,6 +12,7 @@ const getAllRecordsMock = vi.fn();
 const setPublicStatsMock = vi.fn().mockResolvedValue(undefined);
 const getCachedSnapshotMock = vi.fn();
 
+vi.mock('./seasons.repo', () => ({ getSeasons: vi.fn().mockResolvedValue([]) }));
 vi.mock('./students.repo', () => ({
   getAllStudents: (...a: unknown[]) => getAllStudentsMock(...a),
   subscribeStudents: vi.fn(),

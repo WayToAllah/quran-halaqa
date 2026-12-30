@@ -6,6 +6,7 @@ import {
   ayahAtLohPosition,
   globalAyahToSuraAyah,
   pagesInPathSpan,
+  pathPositionOf,
   pathPositionOfGlobal,
   type MemorizationDirection,
 } from './pages';
@@ -14,8 +15,8 @@ import { SURAS, itemAyat } from './suras';
 import { getStudentName, recordsForStudent } from './students';
 import { computeAbsenceStreak, sortedHalaqaDatesDesc } from './attendance';
 import { toArabicDigits } from './text';
-import { localDateStr } from './dates';
-import { assignmentsGradedRepeat, isRepeatGrade } from './record';
+import { byNewest, localDateStr } from './dates';
+import { assignmentSources, assignmentsGradedRepeat, isRepeatGrade } from './record';
 
 /** Ayat memorized across loh (new assignment, falling back to legacy shape),
  * madi (same), and tajweed for one record. Shared by the summary card and
@@ -97,7 +98,7 @@ export function computeSummaryStats(
       : 0;
 
   // Work graded إعادة doesn't count as recited. The grade for an assignment
-  // sits on the student's NEXT session, so it's resolved through a per-record
+  // sits on a later session, so it's resolved through a per-record
   // map built from the unfiltered history. Same rule as the parent page's
   // "آية مُسمّعة" so the two screens can't disagree.
   const repeatMap = assignmentsGradedRepeat(allRecords);
@@ -523,6 +524,9 @@ export function computeFollowUpList(
     .sort((a, b) => b.absenceStreak - a.absenceStreak || a.name.localeCompare(b.name, 'ar'));
 }
 
+// Use the same within-day order as the session that assigned each grade.
+const byOldest = (a: SessionRecord, b: SessionRecord) => byNewest(b, a);
+
 /**
  * Which direction a student walks the mushaf, inferred from their own history.
  *
@@ -545,15 +549,25 @@ export function detectMemorizationDirection(records: SessionRecord[]): Memorizat
   };
 
   const chain = records
-    .filter((r) => !!r.date && suraOf(r) > 0)
-    .sort((a, b) => (a.date! < b.date! ? -1 : a.date! > b.date! ? 1 : 0))
-    .map(suraOf);
+    .filter((r) => !!r.date)
+    .sort(byOldest)
+    .map(suraOf)
+    .filter((sura) => sura > 0);
 
   let ascending = 0;
   let descending = 0;
   for (let i = 1; i < chain.length; i++) {
-    if (chain[i] > chain[i - 1]) ascending++;
-    else if (chain[i] < chain[i - 1]) descending++;
+    const from = chain[i - 1];
+    const to = chain[i];
+    if (from === to || to === 1) continue;
+    // Both paths begin with الفاتحة. Prefer the shorter opening move.
+    // الناس is next on the halaqa path, البقرة on the mushaf path.
+    const movesUp =
+      from === 1
+        ? pathPositionOf(to, 1, 'ascending') < pathPositionOf(to, 1, 'descending')
+        : to > from;
+    if (movesUp) ascending++;
+    else descending++;
   }
   return ascending > descending ? 'ascending' : 'descending';
 }
@@ -608,8 +622,7 @@ export function lohAssignmentsOf(r: SessionRecord): SuraAssignment[] {
 /**
  * Ids of records whose loh assignment has since been recited and graded.
  *
- * A session's `newLoh` is homework for NEXT time; the grade arrives in the
- * following session's `loh`. Counting the closing assignment as memorized
+ * A session's `newLoh` is homework for next time. Counting it as memorized
  * would credit a student for pages they have not stood up and recited yet.
  *
  * Any grade counts, including إعادة: the question is whether the assignment
@@ -618,20 +631,14 @@ export function lohAssignmentsOf(r: SessionRecord): SuraAssignment[] {
  * Built from the student's full history, never a filtered slice — the session
  * that grades June's last assignment usually falls in July.
  */
-/** Records whose assignment was recited in the IMMEDIATELY following session.
- * Homework never heard is not memorized ground. Exported for the overall
- * ranking so both leaderboards answer that question the same way. */
 export function gradedAssignmentIds(studentRecords: SessionRecord[]): Set<string> {
-  const chain = studentRecords
-    .filter((r) => !r.attendance_only && !!r.date)
-    .sort((a, b) => (a.date! < b.date! ? -1 : a.date! > b.date! ? 1 : 0));
-
+  const dated = studentRecords.filter((r) => !!r.date);
+  const sources = assignmentSources(dated);
   const out = new Set<string>();
-  chain.forEach((r, i) => {
-    const grader = chain[i + 1];
-    const loh = grader?.loh;
-    if (loh && (hasScore(loh) || (loh.stars ?? 0) > 0)) out.add(r.id);
-  });
+  for (const r of dated) {
+    const source = sources.get(r.id);
+    if (source && (hasScore(r.loh) || (r.loh?.stars ?? 0) > 0)) out.add(source.id);
+  }
   return out;
 }
 
@@ -644,11 +651,13 @@ export function computeLohSpan(
   const studentRecords = recordsForStudent(student, allRecords);
   const graded = gradedAssignmentIds(studentRecords);
 
-  const recs = studentRecords
-    .filter((r) => inPeriod(r.date, period))
-    .filter((r) => lohAssignmentsOf(r).length > 0)
-    .sort((a, b) => (a.date! < b.date! ? -1 : a.date! > b.date! ? 1 : 0));
-  if (!recs.length) return null;
+  const history = studentRecords
+    .filter((r) => !!r.date && lohAssignmentsOf(r).length > 0)
+    .sort(byOldest);
+  // Only the endpoints change with the period. Use the student's whole path
+  // through the last recitation, so pending homework cannot reverse it.
+  while (history.length && !graded.has(history[history.length - 1].id)) history.pop();
+  const recs = history.filter((r) => inPeriod(r.date, period));
 
   // The span ends at the last assignment actually recited, not the one still
   // pending. The start stays put: that is where the student began, whether or
@@ -656,7 +665,7 @@ export function computeLohSpan(
   const lastRecited = [...recs].reverse().find((r) => graded.has(r.id));
   if (!lastRecited) return null;
 
-  const direction = detectMemorizationDirection(recs);
+  const direction = detectMemorizationDirection(history);
 
   const positions = (r: SessionRecord) =>
     lohAssignmentsOf(r)
